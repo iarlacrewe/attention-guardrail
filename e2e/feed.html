@@ -27,7 +27,19 @@
   [role="group"] { margin-top: 1.5rem; }
   [data-testid="tweetText"] { margin-top: 2rem; }
   aside { position: fixed; inset: 80px 20px auto auto; }
-  [role="menu"] { position: fixed; top: 120px; right: 100px; z-index: 2; }
+  [role="menu"] {
+    position: fixed;
+    z-index: 10;
+    min-width: 10rem;
+    padding: .25rem;
+    border: 1px solid #8885;
+    border-radius: .75rem;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: 0 4px 16px #0003;
+  }
+  [role="menuitem"] { display: flex; align-items: center; width: 100%; padding: .65rem 1rem; color: inherit; background: transparent; border: 0; font: inherit; text-align: start; }
+  [data-testid="caret"], [data-slot="post-menu-trigger"] { position: absolute; inset: 1rem 1rem auto auto; border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 700; }
   #new-posts { position: absolute; inset: 136px auto auto 40%; z-index: 4; }
   :root.dark { color-scheme: dark; }
   .dark article { background: #000; }
@@ -126,6 +138,9 @@
     const menu = document.createElement('div');
     menu.setAttribute('role', 'menu');
     menu.id = label + '-' + id;
+    const bounds = document.getElementById('post-' + id).getBoundingClientRect();
+    menu.style.left = `${bounds.right - 184}px`;
+    menu.style.top = `${bounds.top + 30}px`;
     document.body.append(menu);
     return menu;
   }
@@ -172,7 +187,7 @@
       <a href="/founder/status/${id}"><time datetime="2026-12-14T12:00:00Z">Today</time></a>
       <div data-testid="tweetText">Post ${id}</div>
       ${id === 101 && query.has('tall') ? '<div class="large-media" aria-label="Tall post media"></div>' : ''}
-      <button type="button" ${frame ? 'aria-haspopup="menu"' : 'data-testid="caret"'}>More</button>
+      <button type="button" aria-label="More" ${frame ? 'aria-haspopup="menu" data-slot="post-menu-trigger"' : 'data-testid="caret"'}>⋯</button>
       <div role="group" class="native-engagement" aria-label="${query.has('aggregateViews') ? '24 Likes. 12.345 Visualizaciones' : 'Native engagement'}">
         <button type="button" data-testid="reply">Reply</button>
         <button type="button" ${frame ? 'data-engagement-action="retweet"' : 'data-testid="retweet"'} aria-label="Repost">${icon(repostIcon)}12</button><div ${frame ? 'data-engagement-action="like"' : ''}>
