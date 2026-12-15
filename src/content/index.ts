@@ -1388,6 +1388,14 @@ function registerVideoPlaybackStabilityGuard(): void {
   };
 
   const handlePlaybackGuardEvent = (eventType: VideoPlaybackGuardEvent, target: EventTarget | null): void => {
+    if ((eventType === "play" || eventType === "playing") && isRedesignedHome() &&
+        engine?.getPhase() === "active" && target instanceof HTMLMediaElement) {
+      const card = target.closest(X_CARD_SELECTOR);
+      if (card?.closest("[data-focusdeck-hidden='true'], [data-focusdeck-locked='true']")) {
+        target.pause();
+        return;
+      }
+    }
     const { postId, matched } = isTargetInsideFocusedVideo(eventType, target);
     if (matched && (eventType === "pointerdown" || eventType === "click")) {
       lastFocusedVideoInteractionPostId = postId;

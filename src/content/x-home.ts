@@ -16,6 +16,8 @@ const ACTIVE_ATTR = "data-focusdeck-home-active";
 const ROW_ATTR = "data-focusdeck-home-row";
 const COMPOSER_SELECTOR = "[data-testid='tweetTextarea_0'], [data-testid='tweetButtonInline']";
 const SETTINGS_ATTR = "data-guardrail-x-settings";
+const SEARCH_ATTR = "data-guardrail-x-search";
+const NAV_CONTROL = `:is([${SETTINGS_ATTR}], [${SEARCH_ATTR}] > button)`;
 const NEW_POSTS_SELECTOR = "[data-testid='pillButton'], [data-testid='newPostsPill'], [data-testid='showMorePosts']";
 const NEW_POSTS_LABEL = /^(?:(?:show|view)\s+(?:[\d,.]+\s+)?(?:(?:new|more)\s+)?posts|mostrar\s+(?:[\d.,]+\s+)?(?:posts|publicaciones|nuevos posts))\b/i;
 const OFFSET_PROPERTY = "--guardrail-post-offset";
@@ -34,6 +36,7 @@ const ICONS = {
   views: "M5 19v-5m5 5V9m5 10V5m5 14V8",
   feedback: "M12 10v5m0 2.5v.1M4 18V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z",
   next: "M4 12h15m-6-6 6 6-6 6",
+  search: "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-1.5 4.5L21 21",
   settings: "M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"
 };
 type ActionIcon = keyof typeof ICONS;
@@ -54,6 +57,53 @@ function makeIcon(icon: ActionIcon): SVGSVGElement {
   path.setAttribute("stroke-linejoin", "round");
   svg.append(path);
   return svg;
+}
+
+function createSearch(): HTMLElement {
+  const search = document.createElement("div");
+  search.setAttribute(SEARCH_ATTR, "");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.title = "Search";
+  toggle.setAttribute("aria-label", "Search");
+  toggle.setAttribute("aria-expanded", "false");
+  const label = document.createElement("span");
+  label.textContent = "Search";
+  toggle.append(makeIcon("search"), label);
+
+  const form = document.createElement("form");
+  form.hidden = true;
+  form.setAttribute("role", "search");
+  form.setAttribute("aria-label", "Search X");
+  form.action = "/search";
+  const input = document.createElement("input");
+  input.type = "search";
+  input.name = "q";
+  input.placeholder = "Search X";
+  input.setAttribute("aria-label", "Search X");
+  input.autocomplete = "off";
+  input.required = true;
+  form.append(input);
+  toggle.addEventListener("click", () => {
+    form.hidden = !form.hidden;
+    toggle.setAttribute("aria-expanded", String(!form.hidden));
+    if (!form.hidden) input.focus();
+  });
+  form.addEventListener("submit", (event) => {
+    input.value = input.value.trim();
+    if (input.value) return;
+    event.preventDefault();
+    input.reportValidity();
+  });
+  form.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    form.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.focus();
+  });
+  search.append(toggle, form);
+  return search;
 }
 let homeActions: HTMLElement | null = null;
 let homeCard: HTMLElement | null = null;
@@ -117,23 +167,46 @@ export const X_HOME_STYLE = `
     max-width: min(13rem, calc((100vw - var(--guardrail-post-width)) / 2 - 1.5rem)) !important;
     z-index: 5;
   }
-  html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}] {
+  html[${X_LAYOUT_ATTR}] ${NAV_CONTROL} {
     display: flex;
     align-items: center;
     gap: .75rem;
     width: fit-content;
     padding: .65rem .8rem;
     border-radius: 999px;
+    border: 0;
+    background: transparent;
     color: inherit;
     text-decoration: none;
     font: inherit;
     font-size: 1rem;
     white-space: nowrap;
+    cursor: pointer;
   }
-  html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}] svg { flex: none; }
-  html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}]:hover { background: var(--guardrail-home-line); }
+  html[${X_LAYOUT_ATTR}] ${NAV_CONTROL} svg { flex: none; }
+  html[${X_LAYOUT_ATTR}] ${NAV_CONTROL}:hover { background: var(--guardrail-home-line); }
+  html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] { position: relative; }
+  html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] form {
+    position: absolute;
+    z-index: 1;
+    top: 100%;
+    padding: .45rem;
+    border: 1px solid var(--guardrail-home-line);
+    border-radius: .75rem;
+    background: Canvas;
+  }
+  html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] input {
+    box-sizing: border-box;
+    width: min(11rem, calc(100vw - 3rem));
+    padding: .4rem .5rem;
+    border-radius: .4rem;
+    border: 1px solid var(--guardrail-home-line);
+    background: var(--guardrail-home-panel);
+    color: CanvasText;
+    font: 400 .875rem/1.25 system-ui, sans-serif;
+  }
   @media (max-width: 1080px) {
-    html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}] span { display: none; }
+    html[${X_LAYOUT_ATTR}] ${NAV_CONTROL} span { display: none; }
   }
   html[${X_LAYOUT_ATTR}] :is([data-testid*='grok' i][data-testid*='drawer' i], [data-testid*='chat' i][data-testid*='drawer' i],
      [data-testid*='message' i][data-testid*='drawer' i], [data-testid*='dmDrawer' i],
@@ -241,7 +314,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
     if (!root.hasAttribute(X_LAYOUT_ATTR)) return;
     root.removeAttribute(X_LAYOUT_ATTR);
     setXUsagePanel(null);
-    document.querySelectorAll(`[${SETTINGS_ATTR}]`).forEach((el) => el.remove());
+    document.querySelectorAll(`[${SETTINGS_ATTR}], [${SEARCH_ATTR}]`).forEach((el) => el.remove());
     for (const attr of [TABS_ATTR, PRIMARY_ATTR, NAV_ATTR, HIDDEN_ATTR, HOME_HIDDEN_ATTR]) {
       document.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
     }
@@ -303,6 +376,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
     });
     const profile = keep[0];
     const nav = profile?.closest("nav") ?? header;
+    if (profile && !nav.querySelector(`[${SEARCH_ATTR}]`)) nav.append(createSearch());
     if (profile && !nav.querySelector(`[${SETTINGS_ATTR}]`)) {
       const link = document.createElement("a");
       link.setAttribute(SETTINGS_ATTR, "");
@@ -317,7 +391,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
     header.toggleAttribute(HIDDEN_ATTR, keep.length === 0);
     header.toggleAttribute(NAV_ATTR, keep.length > 0);
     for (const control of controls) {
-      control.toggleAttribute(HIDDEN_ATTR, !control.hasAttribute(SETTINGS_ATTR) &&
+      control.toggleAttribute(HIDDEN_ATTR, !control.matches(NAV_CONTROL) &&
         !keep.some((item) => item.contains(control) || control.contains(item)));
     }
   }

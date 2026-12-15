@@ -1285,10 +1285,11 @@ export class XAdapter implements Adapter {
     window.scrollBy({ top: Math.floor(window.innerHeight * 0.8), behavior: "instant" });
   }
 
-  pauseMedia(): void {
-    document.querySelectorAll<HTMLVideoElement>("video").forEach((video) => {
-      video.pause();
-    });
+  pauseMedia(handle?: PostHandle): void {
+    const container = handle?.element ?? document;
+    for (const media of container.querySelectorAll<HTMLMediaElement>("video, audio")) {
+      if (!media.paused) media.pause();
+    }
   }
 
   private assistMissingBookmark(handle: PostHandle): string {

@@ -259,6 +259,7 @@ export class DeckEngine {
 
   async dispose(): Promise<void> {
     this.generation += 1;
+    if (this.focusedHandle) this.adapter.pauseMedia?.(this.focusedHandle);
     this.teardown();
     this.clearFocusMarkers();
     this.state = null;
@@ -617,6 +618,9 @@ export class DeckEngine {
         return false;
       }
 
+      if (this.focusedHandle && this.focusedHandle.id !== handle.id) {
+        this.adapter.pauseMedia?.(this.focusedHandle);
+      }
       this.focusedHandle = handle;
       if (this.acceptedDecision?.postId !== handle.id) this.acceptedDecision = null;
       state.snapshot.focusedPostId = handle.id;

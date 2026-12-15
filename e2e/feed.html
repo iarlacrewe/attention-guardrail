@@ -55,6 +55,7 @@
     <div id="composer-tools"><button type="button" data-testid="tweetButtonInline">Post</button></div>
   </div>
   <button id="new-posts" type="button" data-testid="pillButton">Show 71 posts</button>
+  <h1 id="result-heading" hidden></h1>
   <section id="feed" aria-label="Timeline: For you"></section>
 </section></div></main>
 <script>
@@ -66,7 +67,10 @@
   function renderRoute() {
     const home = location.pathname === '/home';
     for (const id of ['feed-header', 'composer', 'new-posts']) document.getElementById(id).hidden = !home;
-    document.title = home ? 'X Home fixture' : 'Profile fixture';
+    const results = document.getElementById('result-heading');
+    results.hidden = location.pathname !== '/search';
+    results.textContent = `Search results for ${new URLSearchParams(location.search).get('q') ?? ''}`;
+    document.title = home ? 'X Home fixture' : (results.hidden ? 'Profile fixture' : 'Search fixture');
   }
   document.querySelector('[data-testid="AppTabBar_Profile_Link"]').addEventListener('click', (event) => {
     event.preventDefault();
@@ -133,6 +137,29 @@
       currentTarget.setAttribute('aria-pressed', String(!isLiked));
       if (!frame) currentTarget.dataset.testid = isLiked ? 'like' : 'unlike';
     });
+    if (query.has('playing')) {
+      const video = document.createElement('video');
+      video.dataset.testid = 'videoPlayer';
+      video.width = 100;
+      video.height = 40;
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.textContent = 'Play test video';
+      play.addEventListener('click', async () => {
+        const audio = new AudioContext();
+        const tone = audio.createOscillator();
+        const gain = audio.createGain();
+        gain.gain.value = .005;
+        const destination = audio.createMediaStreamDestination();
+        tone.connect(gain).connect(destination);
+        tone.start();
+        video.srcObject = destination.stream;
+        window.testVideo = video;
+        await audio.resume();
+        await video.play();
+      });
+      card.append(video, play);
+    }
     card.querySelector('button').addEventListener('click', () => {
       document.querySelector('[role="menu"]')?.remove();
       const menu = document.createElement('div');

@@ -60,7 +60,8 @@ class ExtensionTest(unittest.TestCase):
 
     @staticmethod
     def _route_fixture(route):
-        if route.request.url.split("?", 1)[0] == FEED:
+        url = urlparse(route.request.url)
+        if url.netloc == "x.com" and url.path in {"/home", "/search"}:
             route.fulfill(path=FIXTURE, content_type="text/html")
         else:
             route.abort()
@@ -71,7 +72,7 @@ class ExtensionTest(unittest.TestCase):
             route.abort()
             return
         base = self.extension_url
-        if url.path == "/home":
+        if url.path in {"/home", "/search"}:
             html = FIXTURE.read_text() + f'''
 <script type="module">
   import "{base}/background.js";
@@ -262,6 +263,36 @@ class ExtensionTest(unittest.TestCase):
         self.assertEqual(self.audit(), ["repost-menu:101", "views:101"])
         self.assert_home_geometry(self.page.locator("#post-101"))
         self.capture_home("x-home-dark-engagement")
+
+    def test_sidebar_search_opens_native_results_and_keeps_the_simple_navigation(self):
+        self.start()
+        navigation = self.page.get_by_role("navigation", name="Primary")
+        navigation.get_by_role("link", name="Profile").click()
+        search = navigation.get_by_role("button", name="Search", exact=True)
+        search.click()
+        search_input = navigation.get_by_role("searchbox", name="Search X")
+        expect(search_input).to_be_focused()
+        search_input.fill("tech startups")
+        search_input.press("Enter")
+        expect(self.page.get_by_role("heading", name="Search results for tech startups")).to_be_visible()
+        expect(search).to_be_visible()
+        expect(navigation.get_by_role("link", name="Settings and privacy")).to_be_visible()
+        expect(self.page.locator("#post-101")).to_be_visible()
+        expect(self.page.locator("#post-102")).to_be_visible()
+
+    def test_advancing_stops_playing_video_after_next_like_and_not_interested(self):
+        self.start("?playing")
+        for post_id, action in enumerate(["Next", "Like", "Not interested"], start=101):
+            with self.subTest(action=action):
+                self.focused(post_id)
+                self.page.locator(f"#post-{post_id}").get_by_role("button", name="Play test video").click()
+                self.page.wait_for_function("window.testVideo && !window.testVideo.paused && window.testVideo.currentTime > 0")
+                self.action(action)
+                self.focused(post_id + 1)
+                self.page.wait_for_function("window.testVideo.paused")
+                if action == "Next":
+                    self.page.evaluate("() => { window.testVideo.play().catch(() => {}); }")
+                    self.page.wait_for_function("window.testVideo.paused")
 
     def test_home_only_shows_curated_navigation_and_keeps_the_composer_at_the_top(self):
         self.start("?spanish")
