@@ -143,17 +143,11 @@ class ExtensionTest(unittest.TestCase):
 
     def assert_home_geometry(self, post):
         footer = self.page.get_by_role("group", name="Post actions", exact=True)
-        expect(footer).to_be_in_viewport(ratio=1)
-        expect(self.page.locator("#drawers button").first).to_be_hidden()
-        expect(self.page.locator("#drawers button").last).to_be_hidden()
-        expect(self.page.locator("#add-feed")).to_be_hidden()
-        expect(post.locator("[aria-label='Native engagement']")).to_be_hidden()
-        expect(footer.get_by_role("button")).to_have_text(["Like", "Not interested", "Next"])
-        expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
         tabs = self.page.get_by_role("tablist")
         composer = self.page.locator("#composer")
         expect(tabs).to_be_in_viewport(ratio=1)
         expect(composer).to_be_in_viewport(ratio=1)
+        expect(footer).to_be_in_viewport(ratio=1)
         card_box, footer_box = post.bounding_box(), footer.bounding_box()
         tabs_box, composer_box = tabs.bounding_box(), composer.bounding_box()
         self.assertLessEqual(tabs_box["y"], 24, "The feed tabs should start near the top of the window")
@@ -163,6 +157,12 @@ class ExtensionTest(unittest.TestCase):
         self.assertAlmostEqual(card_box["y"] + card_box["height"], footer_box["y"], delta=2)
         self.assertAlmostEqual(card_box["x"], footer_box["x"], delta=2)
         self.assertAlmostEqual(card_box["width"], footer_box["width"], delta=2)
+        expect(footer.get_by_role("button")).to_have_text(["Like", "Not interested", "Next"])
+        expect(self.page.locator("#drawers button").first).to_be_hidden()
+        expect(self.page.locator("#drawers button").last).to_be_hidden()
+        expect(self.page.locator("#add-feed")).to_be_hidden()
+        expect(post.locator("[aria-label='Native engagement']")).to_be_hidden()
+        expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
 
     def test_settings_graphs_group_recorded_local_hours_and_clear_with_history(self):
         settings_url = f"{self.extension_url}/settings/settings.html"

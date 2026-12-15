@@ -276,6 +276,20 @@ function getNativeRow(card: HTMLElement | null): HTMLElement | null {
   return posts.every((post) => card?.contains(post)) ? row : null;
 }
 
+function getHomeChrome(primary: HTMLElement | null): HTMLElement[] {
+  if (!primary) return [];
+  const tabs = Array.from(primary.querySelectorAll<HTMLElement>(`[${TABS_ATTR}]`));
+  const controls = Array.from(primary.querySelectorAll<HTMLElement>(COMPOSER_SELECTOR));
+  if (controls.length < 2) return [...tabs, ...controls];
+
+  // Measure the composer wrapper so its padding and any attachment preview count toward the layout.
+  for (let node = controls[0].parentElement; node && node !== primary; node = node.parentElement) {
+    if (node.querySelector(`[${TABS_ATTR}], ${X_CARD_SELECTOR}`)) break;
+    if (controls.every((control) => node.contains(control))) return [...tabs, node];
+  }
+  return [...tabs, ...controls];
+}
+
 export function clearXHomeActions(): void {
   if (!homeActions) return;
   clearPreviousCardStyle();
@@ -324,7 +338,7 @@ export function syncXHomeActions(
     button.hidden = !card;
   });
   const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
-  const chrome = Array.from(primary?.querySelectorAll<HTMLElement>(`[${TABS_ATTR}], ${COMPOSER_SELECTOR}`) ?? []);
+  const chrome = getHomeChrome(primary);
   const row = getNativeRow(card);
   const changed = homeCard !== card || homeRow !== row || chrome.length !== homeChrome.length ||
     chrome.some((element, index) => element !== homeChrome[index]);
