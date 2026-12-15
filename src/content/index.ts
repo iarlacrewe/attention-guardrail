@@ -1554,12 +1554,13 @@ async function runSessionStart(overrides: Partial<SessionConfig>, resumeSnapshot
   ensureFocusLayerStyle();
   const overlayRef = ensureOverlay();
   const [baseConfig, context, nextSiteSettings] = await Promise.all([
-    getSessionConfig(), getDailyContext(), getSiteSettings(adapter.id)
+    getSessionConfig(), getDailyContext(), loadXSettings()
   ]);
   if (!isCurrent()) {
     return false;
   }
   const { limits: dailyLimits, usage: dailyUsage } = context;
+  setXDailyProgress(context);
   siteSettings = nextSiteSettings;
 
   if (!siteSettings.enabled) {

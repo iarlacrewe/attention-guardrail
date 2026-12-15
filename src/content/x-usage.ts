@@ -13,6 +13,8 @@ const LABELS = {
 type Metric = keyof typeof LABELS;
 
 let panel: HTMLElement | null = null;
+let primaryColumn: Element | null = null;
+let compact: MediaQueryList | null = null;
 let values: Partial<Record<Metric, HTMLElement>> = {};
 let posts: { current: number; limit: number } | null = null;
 let daily: { current: number; limit: number } | null = null;
@@ -41,8 +43,8 @@ export const X_USAGE_STYLE = `
   [${PANEL_ATTR}] dd { margin: 0; font: 650 1rem/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   @media (max-width: 1040px) {
     [${PANEL_ATTR}] {
-      position: relative;
-      inset: auto;
+      position: sticky;
+      inset: .35rem auto auto;
       width: 100%;
       margin-block: .35rem;
       padding: .5rem .7rem;
@@ -87,13 +89,22 @@ function onVisibility(): void {
   void updateTime();
 }
 
+function placePanel(): void {
+  if (!panel || !primaryColumn) return;
+  const parent = compact?.matches ? primaryColumn : document.body;
+  if (panel.parentElement !== parent) parent.prepend(panel);
+}
+
 export function setXUsagePanel(primary: Element | null): void {
+  primaryColumn = primary;
   if (!primary) {
     if (!panel) return;
     panel.remove();
     panel = null;
     values = {};
     time = null;
+    compact?.removeEventListener("change", placePanel);
+    compact = null;
     window.clearInterval(timer);
     timer = undefined;
     document.removeEventListener("visibilitychange", onVisibility);
@@ -102,6 +113,8 @@ export function setXUsagePanel(primary: Element | null): void {
   }
   if (!panel) {
     panel = document.createElement("section");
+    compact = window.matchMedia("(max-width: 1040px)");
+    compact.addEventListener("change", placePanel);
     panel.setAttribute(PANEL_ATTR, "");
     panel.setAttribute("aria-label", "X usage");
     const list = document.createElement("dl");
@@ -126,7 +139,7 @@ export function setXUsagePanel(primary: Element | null): void {
     void updateTime();
     render();
   }
-  if (panel.parentElement !== primary) primary.prepend(panel);
+  placePanel();
 }
 
 export function setXPostProgress(snapshot: SessionSnapshot | null, usage?: DailyUsage): void {

@@ -128,8 +128,13 @@ export const X_HOME_STYLE = `
     text-decoration: none;
     font: inherit;
     font-size: 1rem;
+    white-space: nowrap;
   }
+  html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}] svg { flex: none; }
   html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}]:hover { background: var(--guardrail-home-line); }
+  @media (max-width: 1080px) {
+    html[${X_LAYOUT_ATTR}] [${SETTINGS_ATTR}] span { display: none; }
+  }
   html[${X_LAYOUT_ATTR}] :is([data-testid*='grok' i][data-testid*='drawer' i], [data-testid*='chat' i][data-testid*='drawer' i],
      [data-testid*='message' i][data-testid*='drawer' i], [data-testid*='dmDrawer' i],
      [aria-label='Grok' i], [aria-label='Chat' i], [aria-label='Messages' i],
@@ -302,7 +307,11 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
       const link = document.createElement("a");
       link.setAttribute(SETTINGS_ATTR, "");
       link.href = "/settings";
-      link.append(makeIcon("settings"), document.createTextNode("Settings and privacy"));
+      link.title = "Settings and privacy";
+      link.setAttribute("aria-label", link.title);
+      const label = document.createElement("span");
+      label.textContent = link.title;
+      link.append(makeIcon("settings"), label);
       nav.append(link);
     }
     header.toggleAttribute(HIDDEN_ATTR, keep.length === 0);

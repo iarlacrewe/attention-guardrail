@@ -240,8 +240,11 @@ class ExtensionTest(unittest.TestCase):
         self.page.mouse.move(750, 490)
         self.page.mouse.wheel(0, 550)
         self.page.wait_for_function("window.scrollY > 0")
+        expect(usage).to_be_in_viewport(ratio=1)
         expect(usage.locator('[data-metric="daily"]')).to_have_text("1 / 2")
         self.capture_home("x-profile-scroll")
+        self.page.set_viewport_size({"width": 900, "height": 660})
+        expect(usage).to_be_in_viewport(ratio=1)
 
     def test_post_actions_show_native_metrics_and_hide_the_late_new_posts_banner(self):
         self.start("?spanish&dark")

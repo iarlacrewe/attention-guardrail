@@ -38,7 +38,7 @@ const browser = vi.hoisted(() => {
       query: async () => [{ id: 1, url: configuration.url, incognito: configuration.incognito }],
       onActivated: event<unknown>(),
       onRemoved: event<number>(),
-      onUpdated: { addListener: vi.fn() }
+      onUpdated: { addListener: vi.fn<(listener: (id: number, change: { url: string }, tab: { active: boolean }) => void) => void>() }
     }
   };
 });
@@ -110,6 +110,28 @@ describe("local browser activity", () => {
     await clearActivityHistory();
     await recordBlockedPage({ ...sender, documentId: "second-navigation" });
     expect(await readActivityHistory()).toEqual([]);
+  });
+
+  it("keeps the week's total when a visit ends and splits active time at the start of the week", async () => {
+    const sunday = new Date(2026, 0, 4, 23, 59, 50).getTime();
+    vi.mocked(Date.now).mockReturnValue(sunday);
+    installActivityTracking();
+    await readActivityHistory();
+
+    vi.mocked(Date.now).mockReturnValue(sunday + 30_000);
+    expect(await readXUsage(1)).toEqual({ visitMs: 30_000, weekMs: 20_000, counting: true });
+
+    const [navigate] = browser.tabs.onUpdated.addListener.mock.lastCall!;
+    const tab = { active: true };
+    browser.configuration.url = "https://example.com/";
+    navigate(1, { url: browser.configuration.url }, tab);
+    expect(await readXUsage(1)).toEqual({ visitMs: 0, weekMs: 20_000, counting: false });
+
+    browser.configuration.url = "https://x.com/home";
+    navigate(1, { url: browser.configuration.url }, tab);
+    await readActivityHistory();
+    vi.mocked(Date.now).mockReturnValue(sunday + 32_000);
+    expect(await readXUsage(1)).toEqual({ visitMs: 2000, weekMs: 22_000, counting: true });
   });
 
   it("splits at a local quarter-hour boundary and accepts only X and Twitter domain suffixes", () => {
