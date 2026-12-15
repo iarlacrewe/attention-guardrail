@@ -1,105 +1,108 @@
-import { activityByTimeOfDay, activityCsv, localHour, type ActivityRow } from "@/shared/activity";
+import { activityByTimeOfDay, formatDuration, type ActivityRow } from "@/shared/activity";
 import { browserApi } from "@/shared/browser-polyfill";
 import type { RuntimeResponse } from "@/types/messages";
 
-const body = document.querySelector<HTMLTableSectionElement>("#activityRows")!;
-const progress = document.querySelector<HTMLParagraphElement>("#activityStatus")!;
-const exportButton = document.querySelector<HTMLButtonElement>("#exportActivity")!;
+const status = document.querySelector<HTMLParagraphElement>("#activityStatus")!;
 const clearButton = document.querySelector<HTMLButtonElement>("#clearActivity")!;
 const charts = document.querySelector<HTMLDivElement>("#activityCharts")!;
-const activeChart = document.querySelector<HTMLElement>("#activeTimeChart")!;
-const blockedChart = document.querySelector<HTMLElement>("#blockedVisitsChart")!;
-let allRows: ActivityRow[] = [];
 
-function formatDuration(milliseconds: number): string {
-  const seconds = Math.floor(milliseconds / 1000);
-  if (milliseconds > 0 && seconds === 0) return "<1s";
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds / 60) % 60;
-  return hours ? `${hours}h ${minutes}m` : `${minutes}m ${seconds % 60}s`;
+function clock(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  return `${String(hours).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-function renderChart(figure: HTMLElement, values: number[], format: (value: number) => string): void {
-  figure.querySelector(".activity-chart")?.remove();
-  const maximum = Math.max(...values);
-  figure.querySelector<HTMLElement>(".activity-chart-empty")!.hidden = maximum > 0;
-  if (!maximum) return;
+function renderChart(title: string, values: number[], minutes: 15 | 60, format: (value: number) => string): HTMLElement {
+  const figure = document.createElement("figure");
+  const caption = document.createElement("figcaption");
+  caption.textContent = title;
+  figure.append(caption);
 
-  const chart = document.createElement("div");
-  chart.className = "activity-chart";
-  chart.setAttribute("role", "img");
-  const scale = document.createElement("span");
-  scale.className = "activity-chart-scale";
-  scale.textContent = `Scale 0 to ${format(maximum)}`;
+  const maximum = Math.max(...values);
+  const summary = document.createElement("p");
+  summary.className = "activity-chart-readout";
+  if (!maximum) {
+    summary.textContent = "No activity recorded.";
+    figure.append(summary);
+    return figure;
+  }
+
   const bars = document.createElement("div");
   bars.className = "activity-chart-bars";
-  const hours = document.createElement("div");
-  hours.className = "activity-chart-hours";
-  const labels = values.map((value, hour) => {
-    const time = `${String(hour).padStart(2, "0")}:00`;
-    const label = `${time} · ${format(value)}`;
-    const column = document.createElement("div");
+  bars.setAttribute("role", "group");
+  bars.setAttribute("aria-label", `${title} in ${minutes}-minute intervals`);
+  bars.style.setProperty("--bar-count", String(values.length));
+
+  const ticks = document.createElement("div");
+  ticks.className = "activity-chart-hours";
+  ticks.setAttribute("aria-hidden", "true");
+  for (let hour = 0; hour <= 24; hour += 4) {
+    const tick = document.createElement("span");
+    tick.textContent = clock(hour * 60);
+    ticks.append(tick);
+  }
+
+  let selected: HTMLButtonElement | null = null;
+  const select = (button: HTMLButtonElement, label: string) => {
+    selected?.removeAttribute("data-current");
+    selected = button;
+    button.setAttribute("data-current", "");
+    summary.textContent = label;
+  };
+
+  values.forEach((value, index) => {
+    const from = clock(index * minutes);
+    const to = clock((index + 1) * minutes);
+    const label = `${from}–${to} · ${format(value)}`;
+    const column = document.createElement("button");
+    column.type = "button";
     column.className = "activity-chart-bar";
-    column.title = label;
+    column.setAttribute("aria-label", label);
+    if (!value) column.tabIndex = -1;
     const bar = document.createElement("span");
     bar.style.height = `${value / maximum * 100}%`;
     column.append(bar);
+    column.addEventListener("pointerenter", () => select(column, label));
+    column.addEventListener("focus", () => select(column, label));
+    column.addEventListener("click", () => select(column, label));
     bars.append(column);
-    if (hour % 4 === 0) {
-      const tick = document.createElement("span");
-      tick.textContent = time;
-      hours.append(tick);
-    }
-    return label;
+    if (!selected && value === maximum) select(column, label);
   });
-  chart.setAttribute("aria-label", labels.join(", "));
-  chart.append(scale, bars, hours);
-  figure.append(chart);
+
+  figure.append(summary, bars, ticks);
+  return figure;
 }
 
-async function loadRows(): Promise<void> {
+function renderCharts(rows: ActivityRow[], minutes: 15 | 60): HTMLElement[] {
+  const totals = activityByTimeOfDay(rows, minutes);
+  return [
+    renderChart("Active time on X", totals.map((bucket) => bucket.activeMs), minutes, formatDuration),
+    renderChart("Blocked visits", totals.map((bucket) => bucket.blockedAttempts), minutes,
+      (value) => `${value} ${value === 1 ? "visit" : "visits"}`)
+  ];
+}
+
+async function loadActivity(): Promise<void> {
   const response = await browserApi.runtime.sendMessage({ type: "guardrail:get-activity" }) as RuntimeResponse<ActivityRow[]>;
   if (!response?.ok || !response.data) throw new Error(response?.error ?? "Could not read activity.");
-  allRows = response.data;
-  const rows = allRows.slice(0, 30).map((entry) => {
-    const row = document.createElement("tr");
-    const seconds = Math.floor(entry.activeMs / 1000);
-    for (const value of [
-      localHour(entry).slice(0, 16).replace("T", " "),
-      entry.domain,
-      String(entry.blockedAttempts),
-      `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-    ]) {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.append(cell);
-    }
-    return row;
-  });
-  body.replaceChildren(...rows);
-  const empty = !allRows.length;
-  charts.hidden = empty;
-  const totals = activityByTimeOfDay(allRows);
-  renderChart(activeChart, totals.map((hour) => hour.activeMs), formatDuration);
-  renderChart(blockedChart, totals.map((hour) => hour.blockedAttempts), (value) =>
-    `${value} ${value === 1 ? "visit" : "visits"}`);
-  exportButton.disabled = empty;
-  clearButton.disabled = empty;
-  progress.textContent = empty ? "No activity recorded yet." : `Showing ${rows.length} of ${allRows.length} hourly rows.`;
+  const rows = response.data;
+  const current = rows.filter((row) => "start" in row);
+  const legacy = rows.filter((row) => "hour" in row);
+  charts.replaceChildren(...renderCharts(current, 15));
+  if (legacy.length) {
+    const details = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = "Earlier activity in hourly intervals";
+    details.append(label, ...renderCharts(legacy, 60));
+    charts.append(details);
+  }
+  charts.hidden = !rows.length;
+  clearButton.disabled = !rows.length;
+  status.textContent = rows.length ? "" : "No activity recorded yet.";
 }
 
 function report(error: unknown): void {
-  progress.textContent = error instanceof Error ? error.message : "Could not read activity.";
+  status.textContent = error instanceof Error ? error.message : "Could not read activity.";
 }
-
-exportButton.addEventListener("click", () => {
-  const url = URL.createObjectURL(new Blob([activityCsv(allRows)], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = "attention-guardrail-activity.csv";
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
 
 clearButton.addEventListener("click", () => {
   if (!window.confirm("Clear the recorded activity on this device?")) return;
@@ -107,8 +110,8 @@ clearButton.addEventListener("click", () => {
   const clear = async () => {
     const response = await browserApi.runtime.sendMessage({ type: "guardrail:clear-activity" }) as RuntimeResponse;
     if (!response?.ok) throw new Error(response?.error ?? "Could not clear activity.");
-    await loadRows();
-    progress.textContent = "Activity history cleared.";
+    await loadActivity();
+    status.textContent = "Activity history cleared.";
   };
   void clear().catch((error: unknown) => {
     clearButton.disabled = false;
@@ -117,7 +120,7 @@ clearButton.addEventListener("click", () => {
 });
 
 if (browserApi.idle && browserApi.alarms) {
-  void loadRows().catch(report);
+  void loadActivity().catch(report);
 } else {
-  progress.textContent = "Activity tracking is available in Chrome.";
+  status.textContent = "Activity tracking is available in Chrome.";
 }

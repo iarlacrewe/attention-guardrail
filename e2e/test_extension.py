@@ -150,40 +150,44 @@ class ExtensionTest(unittest.TestCase):
         expect(footer).to_be_in_viewport(ratio=1)
         card_box, footer_box = post.bounding_box(), footer.bounding_box()
         tabs_box, composer_box = tabs.bounding_box(), composer.bounding_box()
-        self.assertLessEqual(tabs_box["y"], 24, "The feed tabs should start near the top of the window")
+        top_limit = 80 if self.page.viewport_size["width"] <= 1040 else 24
+        self.assertLessEqual(tabs_box["y"], top_limit, "The feed tabs should start near the top of the window")
         self.assertLessEqual(tabs_box["y"] + tabs_box["height"], composer_box["y"] + 1)
         self.assertGreaterEqual(card_box["y"], composer_box["y"] + composer_box["height"] - 1)
         self.assertLessEqual(card_box["y"], composer_box["y"] + composer_box["height"] + 24)
         self.assertAlmostEqual(card_box["y"] + card_box["height"], footer_box["y"], delta=2)
         self.assertAlmostEqual(card_box["x"], footer_box["x"], delta=2)
         self.assertAlmostEqual(card_box["width"], footer_box["width"], delta=2)
-        expect(footer.get_by_role("button")).to_have_text(["Like", "Not interested", "Next"])
+        for label in ["Repost", "Like", "Views", "Not interested", "Next"]:
+            expect(footer.get_by_role("button", name=label, exact=True)).to_be_in_viewport(ratio=1)
+        expect(self.page.locator("#new-posts")).to_be_hidden()
         expect(self.page.locator("#drawers button").first).to_be_hidden()
         expect(self.page.locator("#drawers button").last).to_be_hidden()
         expect(self.page.locator("#add-feed")).to_be_hidden()
         expect(post.locator("[aria-label='Native engagement']")).to_be_hidden()
         expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
 
-    def test_settings_graphs_group_recorded_local_hours_and_clear_with_history(self):
+    def test_settings_graphs_show_quarter_hours_on_hover_and_keep_older_totals(self):
         settings_url = f"{self.extension_url}/settings/settings.html"
         self.page.goto(settings_url)
         charts = self.page.locator("#activityCharts")
         expect(self.page.locator("#activityStatus")).to_have_text("No activity recorded yet.")
         expect(charts).to_be_hidden()
+        expect(self.page.get_by_role("heading", name="Feed", exact=True)).to_have_count(0)
+        expect(self.page.get_by_role("table")).to_have_count(0)
 
-        # Two UTC hours map to the same local hour around a clock change.
         seed = """async () => {
           const rows = {
-            summer: {
+            earlier: {
               hour: Date.UTC(2026, 9, 25, 0), timezoneOffset: -60,
               domain: "x.com", blockedAttempts: 0, activeMs: 60000
             },
-            winter: {
-              hour: Date.UTC(2026, 9, 25, 1), timezoneOffset: 0,
+            quarter: {
+              start: Date.UTC(2026, 9, 25, 0, 15), timezoneOffset: -60,
               domain: "x.com", blockedAttempts: 0, activeMs: 120000
             },
             blocked: {
-              hour: Date.UTC(2026, 9, 25, 17), timezoneOffset: 0,
+              start: Date.UTC(2026, 9, 25, 17, 45), timezoneOffset: 0,
               domain: "example.com", blockedAttempts: 4, activeMs: 0
             }
           };
@@ -193,17 +197,68 @@ class ExtensionTest(unittest.TestCase):
         self.page.reload()
 
         expect(charts).to_be_visible()
-        active = charts.locator("#activeTimeChart").get_by_role("img")
-        blocked = charts.locator("#blockedVisitsChart").get_by_role("img")
-        expect(active).to_have_accessible_name(re.compile("01:00 · 3m 0s"))
-        expect(blocked).to_have_accessible_name(re.compile("17:00 · 4 visits"))
-        expect(active.locator('[title="01:00 · 3m 0s"] span')).to_be_visible()
-        expect(blocked.locator('[title="17:00 · 4 visits"] span')).to_be_visible()
+        active = charts.get_by_role("group", name="Active time on X in 15-minute intervals")
+        blocked = charts.get_by_role("group", name="Blocked visits in 15-minute intervals")
+        expect(active.get_by_role("button")).to_have_count(96)
+        expect(active.get_by_role("button", name="01:15–01:30 · 2m 0s")).to_be_visible()
+        blocked.get_by_role("button", name="17:30–17:45 · 0 visits").hover()
+        readout = blocked.locator("..").locator(".activity-chart-readout")
+        expect(readout).to_have_text("17:30–17:45 · 0 visits", timeout=350)
+        blocked.get_by_role("button", name="17:45–18:00 · 4 visits").hover()
+        expect(readout).to_have_text("17:45–18:00 · 4 visits", timeout=350)
+        charts.get_by_text("Earlier activity in hourly intervals").click()
+        earlier = charts.get_by_role("group", name="Active time on X in 60-minute intervals")
+        expect(earlier.get_by_role("button", name="01:00–02:00 · 1m 0s")).to_be_visible()
+        self.capture_home("settings-activity")
 
         self.page.once("dialog", lambda dialog: dialog.accept())
         self.page.get_by_role("button", name="Clear history").click()
         expect(charts).to_be_hidden()
         expect(self.page.locator("#activityStatus")).to_have_text("Activity history cleared.")
+
+    def test_profile_keeps_navigation_and_usage_and_allows_normal_scrolling(self):
+        self.settings(sharedDailyLimit=2)
+        self.start(post_count=2)
+        usage = self.page.get_by_role("region", name="X usage")
+        expect(usage.locator('[data-metric="session"]')).to_have_text("1 / 2")
+        expect(usage.locator('[data-metric="daily"]')).to_have_text("1 / 2")
+        if not FIREFOX_FIXTURE:
+            expect(usage.locator('[data-metric="visit"]')).to_have_text(re.compile(r"(?:<1s|[0-9]+m [0-9]+s)"))
+            expect(usage.locator('[data-metric="week"]')).to_have_text(re.compile(r"(?:<1s|[0-9]+m [0-9]+s)"))
+        navigation = self.page.get_by_role("navigation", name="Primary")
+        expect(navigation.get_by_role("link", name="Settings and privacy")).to_have_attribute("href", "/settings")
+        navigation.get_by_role("link", name="Profile").click()
+        expect(self.page).to_have_url("https://x.com/founder")
+        expect(self.page.locator("#post-101")).to_be_visible()
+        expect(self.page.locator("#post-102")).to_be_visible()
+        expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+        expect(self.overlay.get_by_role("button", name="Open", exact=True)).to_have_count(0)
+        expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+        expect(navigation.get_by_role("link")).to_have_count(2)
+        expect(usage.locator('[data-metric="daily"]')).to_have_text("1 / 2")
+        expect(navigation.get_by_role("link", name="Settings and privacy")).to_be_visible()
+        self.page.mouse.move(750, 490)
+        self.page.mouse.wheel(0, 550)
+        self.page.wait_for_function("window.scrollY > 0")
+        expect(usage.locator('[data-metric="daily"]')).to_have_text("1 / 2")
+        self.capture_home("x-profile-scroll")
+
+    def test_post_actions_show_native_metrics_and_hide_the_late_new_posts_banner(self):
+        self.start("?spanish&dark")
+        self.page.evaluate("""document.getElementById('new-posts').insertAdjacentHTML(
+            'afterend', '<button id="late-new-posts">Mostrar 71 posts</button>')""")
+        expect(self.page.locator("#late-new-posts")).to_be_hidden()
+        footer = self.page.get_by_role("group", name="Post actions", exact=True)
+        for label, count in [("Repost", "12"), ("Like", "24"), ("Views", "340")]:
+            button = footer.get_by_role("button", name=label, exact=True)
+            expect(button).to_have_text(count)
+            expect(button.locator("svg")).to_be_visible()
+        self.action("Repost")
+        self.action("Views")
+        self.focused(101)
+        self.assertEqual(self.audit(), ["repost-menu:101", "views:101"])
+        self.assert_home_geometry(self.page.locator("#post-101"))
+        self.capture_home("x-home-dark-engagement")
 
     def test_home_only_shows_curated_navigation_and_keeps_the_composer_at_the_top(self):
         self.start("?spanish")

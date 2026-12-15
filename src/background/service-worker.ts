@@ -1,8 +1,9 @@
 import { claimSession, clearAllSessions, clearOwnedSession, saveSession, updateView, resetDailyUsage, invalidateSessionOwner } from "./session-store";
-import { clearActivityHistory, installActivityTracking, readActivityHistory, recordBlockedPage } from "./activity-history";
+import { clearActivityHistory, installActivityTracking, readActivityHistory, readXUsage, recordBlockedPage } from "./activity-history";
 import { changeBlockedSite, enforceTabBlock, listBlockedSites } from "./block-list";
 import { DEFAULT_SESSION_CONFIG } from "@/shared/constants";
 import { browserApi } from "@/shared/browser-polyfill";
+import { isXPage } from "@/shared/activity";
 import {
   getDailyLimits,
   getDailyUsage,
@@ -119,6 +120,13 @@ installActivityTracking();
 
 browserApi.runtime.onMessage.addListener((rawMessage: unknown, sender: { url?: string; frameId?: number; documentId?: string; tab?: { id?: number; windowId?: number; incognito?: boolean } }): Promise<RuntimeResponse> | RuntimeResponse | void => {
   const message = rawMessage as RuntimeMessage;
+  if (message.type === "guardrail:get-x-usage") {
+    if (sender.frameId !== 0 || !isXPage(sender.url) || sender.tab?.incognito || typeof sender.tab?.id !== "number") {
+      return { ok: false, error: "Usage is available in an X tab." };
+    }
+    return readXUsage(sender.tab.id).then((data) => ({ ok: true, data }))
+      .catch(() => ({ ok: false, error: "Could not read X usage." }));
+  }
   if (message.type === "guardrail:record-block") {
     return recordBlockedPage(sender)
       .then(() => ({ ok: true }))

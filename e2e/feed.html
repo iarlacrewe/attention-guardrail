@@ -28,6 +28,9 @@
   [data-testid="tweetText"] { margin-top: 2rem; }
   aside { position: fixed; inset: 80px 20px auto auto; }
   [role="menu"] { position: fixed; top: 120px; right: 100px; z-index: 2; }
+  #new-posts { position: absolute; inset: 136px auto auto 40%; z-index: 4; }
+  :root.dark { color-scheme: dark; }
+  .dark article { background: #000; }
 </style>
 <header role="banner"><nav aria-label="Primary">
   <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
@@ -51,6 +54,7 @@
     <div role="textbox" contenteditable="true" aria-label="What's happening?" data-testid="tweetTextarea_0"></div>
     <div id="composer-tools"><button type="button" data-testid="tweetButtonInline">Post</button></div>
   </div>
+  <button id="new-posts" type="button" data-testid="pillButton">Show 71 posts</button>
   <section id="feed" aria-label="Timeline: For you"></section>
 </section></div></main>
 <script>
@@ -58,6 +62,19 @@
   const main = document.querySelector('#feed');
   const tablist = document.querySelector('[role="tablist"]');
   if (query.has('virtual')) main.classList.add('virtual');
+  if (query.has('dark')) document.documentElement.classList.add('dark');
+  function renderRoute() {
+    const home = location.pathname === '/home';
+    for (const id of ['feed-header', 'composer', 'new-posts']) document.getElementById(id).hidden = !home;
+    document.title = home ? 'X Home fixture' : 'Profile fixture';
+  }
+  document.querySelector('[data-testid="AppTabBar_Profile_Link"]').addEventListener('click', (event) => {
+    event.preventDefault();
+    history.pushState(null, '', event.currentTarget.href);
+    renderRoute();
+  });
+  window.addEventListener('popstate', renderRoute);
+  renderRoute();
   if (query.has('spanish')) {
     tablist.children[0].textContent = 'Para ti';
     tablist.children[1].textContent = 'Siguiendo';
@@ -99,10 +116,15 @@
       <button type="button" ${frame ? 'aria-haspopup="menu"' : 'data-testid="caret"'}>More</button>
       <div role="group" aria-label="Native engagement">
         <button type="button" data-testid="reply">Reply</button>
-        <button type="button" data-testid="retweet">Repost</button><div ${frame ? 'data-engagement-action="like"' : ''}>
+        <button type="button" data-testid="retweet" aria-label="Repost">12</button><div ${frame ? 'data-engagement-action="like"' : ''}>
         ${query.has('missingLike') && id === 101 ? '' : `<button type="button" ${frame ? '' : `data-testid="${liked ? 'unlike' : 'like'}"`}
-          aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}">Like</button>`}
-      </div></div>`;
+          aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}">24</button>`}
+      </div><a href="/founder/status/${id}/analytics" aria-label="Views">340</a></div>`;
+    card.querySelector('[data-testid="retweet"]').addEventListener('click', () => record(`repost-menu:${id}`));
+    card.querySelector('a[aria-label="Views"]').addEventListener('click', (event) => {
+      event.preventDefault();
+      record(`views:${id}`);
+    });
     card.querySelector('[role="group"] button[aria-pressed]')?.addEventListener('click', ({ currentTarget }) => {
       const isLiked = currentTarget.getAttribute('aria-pressed') === 'true';
       record(`${isLiked ? 'unlike' : 'like'}:${id}`);
