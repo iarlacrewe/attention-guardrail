@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearActivityHistory, installActivityTracking, readActivityHistory, recordBlockedPage } from "./activity-history";
+import { activityCsv, isXPage, recordXTime } from "@/shared/activity";
+
+const browser = vi.hoisted(() => {
+  const event = <T>() => {
+    let listener: ((value: T) => void) | undefined;
+    return { addListener: (value: (value: T) => void) => { listener = value; }, emit: (value: T) => listener?.(value) };
+  };
+  const storage = () => {
+    const values: Record<string, unknown> = {};
+    return {
+      get: async (key: string) => ({ [key]: structuredClone(values[key]) }),
+      set: async (data: Record<string, unknown>) => { Object.assign(values, structuredClone(data)); }
+    };
+  };
+  const configuration = { idle: "active", url: "https://x.com/home", focused: true, incognito: false };
+  return {
+    configuration,
+    storage: { local: storage(), session: storage() },
+    runtime: { getURL: (path: string) => `chrome-extension://guardrail/${path}` },
+    idle: {
+      queryState: async () => configuration.idle,
+      setDetectionInterval: vi.fn(),
+      onStateChanged: event<string>()
+    },
+    alarms: {
+      get: async () => undefined,
+      create: vi.fn(async () => undefined),
+      onAlarm: event<{ name: string }>()
+    },
+    windows: {
+      getLastFocused: async () => ({ id: 1, focused: configuration.focused, incognito: configuration.incognito }),
+      WINDOW_ID_NONE: -1,
+      onFocusChanged: event<number>()
+    },
+    tabs: {
+      query: async () => [{ url: configuration.url, incognito: configuration.incognito }],
+      onActivated: event<unknown>(),
+      onRemoved: event<number>(),
+      onUpdated: { addListener: vi.fn() }
+    }
+  };
+});
+
+vi.mock("@/shared/browser-polyfill", () => ({ browserApi: browser }));
+vi.mock("./block-list", () => ({
+  listBlockedSites: async () => [{ domain: "reddit.com", hasAccess: true }]
+}));
+
+describe("local browser activity", () => {
+  beforeEach(async () => {
+    vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 0, 1, 12, 0).getTime());
+    Object.assign(browser.configuration, { idle: "active", url: "https://x.com/home", focused: true, incognito: false });
+    await clearActivityHistory();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("records only active X time through tab, idle, and focus changes", async () => {
+    const start = Date.now();
+    function at(seconds: number) {
+      vi.mocked(Date.now).mockReturnValue(start + seconds * 1000);
+    }
+    installActivityTracking();
+    await readActivityHistory();
+    at(15);
+    browser.configuration.url = "https://example.com/private/path?query=hidden";
+    browser.tabs.onActivated.emit(undefined);
+    await readActivityHistory();
+    at(30);
+    browser.configuration.url = "https://twitter.com/home";
+    browser.tabs.onActivated.emit(undefined);
+    await readActivityHistory();
+    at(40);
+    browser.configuration.idle = "idle";
+    browser.idle.onStateChanged.emit("idle");
+    await readActivityHistory();
+    at(80);
+    browser.configuration.idle = "active";
+    browser.idle.onStateChanged.emit("active");
+    await readActivityHistory();
+    at(90);
+    browser.configuration.focused = false;
+    browser.windows.onFocusChanged.emit(-1);
+    await readActivityHistory();
+    at(125);
+
+    const rows = await readActivityHistory();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ domain: "x.com", blockedAttempts: 0, activeMs: 35_000 });
+    expect(activityCsv(rows)).not.toContain("example.com");
+  });
+
+  it("rejects messages from frames and unknown domains and deduplicates repeated reports", async () => {
+    const sender = {
+      tab: { id: 3 },
+      frameId: 0,
+      documentId: "blocked-document",
+      url: "chrome-extension://guardrail/blocked/blocked.html?domain=reddit.com"
+    };
+    await recordBlockedPage({ ...sender, frameId: 1 });
+    await recordBlockedPage({ ...sender, url: sender.url.replace("reddit", "unrelated") });
+    await recordBlockedPage({ ...sender, url: sender.url.replace("chrome-extension://guardrail", "https://guardrail.example") });
+    await recordBlockedPage(sender);
+    await recordBlockedPage(sender);
+    await recordBlockedPage({ ...sender, documentId: "second-navigation" });
+    const rows = await readActivityHistory();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ domain: "reddit.com", blockedAttempts: 2, activeMs: 0 });
+    await clearActivityHistory();
+    await recordBlockedPage({ ...sender, documentId: "second-navigation" });
+    expect(await readActivityHistory()).toEqual([]);
+  });
+
+  it("splits at a local hour boundary and accepts only X and Twitter domain suffixes", () => {
+    const start = new Date(2026, 0, 1, 12, 59, 55).getTime();
+    const rows = {};
+    recordXTime(rows, start, start + 10_000);
+    expect(Object.values(rows)).toMatchObject([{ activeMs: 5000 }, { activeMs: 5000 }]);
+    expect(activityCsv(Object.values(rows))).toContain("2026-01-01T12:00");
+    expect(isXPage("https://mobile.twitter.com/private")).toBe(true);
+    expect(isXPage("https://x.com.example.org")).toBe(false);
+  });
+});

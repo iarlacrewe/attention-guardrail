@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>X fixture</title>
+<style>
+  body { font: 16px system-ui; margin: 0; }
+  main { max-width: 62rem; margin-inline-start: 3rem; }
+  [data-testid="primaryColumn"] { max-width: 34rem; }
+  [role="tablist"] { display: flex; align-items: stretch; }
+  [role="tab"] { flex: 1; min-height: 2.75rem; border: 0; background: transparent; }
+  [role="tab"][aria-selected="true"] { font-weight: bold; border-bottom: 2px solid #5363e6; }
+  nav a { display: block; margin: .5rem; color: #2133af; }
+  article { box-sizing: border-box; min-height: 255px; padding: 1.25rem; border: 1px solid gray; background: white; }
+  [role="group"] { margin-top: 1.5rem; }
+  [data-testid="tweetText"] { margin-top: 2rem; }
+  .tall { min-height: 1140px; display: flex; flex-direction: column; justify-content: space-between; }
+  aside { position: fixed; inset: 80px 20px auto auto; }
+  [role="menu"] { position: fixed; top: 120px; right: 100px; z-index: 2; }
+</style>
+<header role="banner"><nav aria-label="Primary">
+  <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
+  <a href="/notifications">Notifications</a>
+  <a href="/messages">Chats</a>
+  <a href="/founder" data-testid="AppTabBar_Profile_Link">Profile</a>
+  <a href="/compose/post" data-testid="SideNav_NewTweet_Button">Post</a>
+</nav></header>
+<aside data-testid="sidebarColumn">Trending politics</aside>
+<main><section data-testid="primaryColumn">
+  <div role="tablist" aria-label="Home timelines">
+    <button type="button" role="tab" aria-selected="true">For you</button>
+    <button type="button" role="tab" aria-selected="false">Following</button>
+    <button type="button" role="tab" aria-selected="false">College Football</button>
+  </div>
+  <section id="feed" aria-label="Timeline: For you"></section>
+</section></main>
+<script>
+  const query = new URLSearchParams(location.search);
+  const main = document.querySelector('#feed');
+  const tablist = document.querySelector('[role="tablist"]');
+  tablist.addEventListener('click', (event) => {
+    if (!event.target.matches('[role="tab"]')) return;
+    for (const tab of tablist.querySelectorAll('[role="tab"]')) {
+      tab.setAttribute('aria-selected', String(tab === event.target));
+    }
+    if (query.has('switchFeed')) {
+      main.replaceChildren();
+      const first = event.target.textContent === 'Following' ? 201 : 101;
+      for (let i = 0; i < 14; i++) insertPost(first + i);
+      window.scrollTo(0, 0);
+    }
+  });
+  const audit = JSON.parse(sessionStorage.getItem('audit') || '[]');
+  const record = (event) => { audit.push(event); sessionStorage.setItem('audit', JSON.stringify(audit)); };
+  const frame = query.has('frame');
+
+  function insertPost(id) {
+    const card = document.createElement('article');
+    card.id = `post-${id}`;
+    if (id === 101 && query.has('tall')) card.className = 'tall';
+    if (frame) {
+      card.setAttribute('role', 'article');
+    } else {
+      card.dataset.testid = 'tweet';
+    }
+    const liked = query.has('liked') && id === 101;
+    card.innerHTML = `
+      <div data-testid="User-Name"><a href="/founder">Founder</a></div>
+      <a href="/founder/status/${id}"><time datetime="2026-12-14T12:00:00Z">Today</time></a>
+      <div data-testid="tweetText">Post ${id}</div>
+      <button type="button" ${frame ? 'aria-haspopup="menu"' : 'data-testid="caret"'}>More</button>
+      <div role="group"><div ${frame ? 'data-engagement-action="like"' : ''}>
+        ${query.has('missingLike') && id === 101 ? '' : `<button type="button" ${frame ? '' : `data-testid="${liked ? 'unlike' : 'like'}"`}
+          aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}">Like</button>`}
+      </div></div>`;
+    card.querySelector('[role="group"] button')?.addEventListener('click', ({ currentTarget }) => {
+      const isLiked = currentTarget.getAttribute('aria-pressed') === 'true';
+      record(`${isLiked ? 'unlike' : 'like'}:${id}`);
+      if (query.has('unconfirmedLike')) return;
+      currentTarget.setAttribute('aria-label', isLiked ? 'Like' : 'Unlike');
+      currentTarget.setAttribute('aria-pressed', String(!isLiked));
+      if (!frame) currentTarget.dataset.testid = isLiked ? 'like' : 'unlike';
+    });
+    card.querySelector('button').addEventListener('click', () => {
+      document.querySelector('[role="menu"]')?.remove();
+      const menu = document.createElement('div');
+      menu.setAttribute('role', 'menu');
+      const action = document.createElement('button');
+      action.setAttribute('role', 'menuitem');
+      action.textContent = query.has('missingFeedback') ? 'Mute user' : 'Not interested in this post';
+      action.onclick = () => {
+        record(`${query.has('missingFeedback') ? 'mute' : 'not-interested'}:${id}`);
+        menu.remove();
+        card.remove();
+      };
+      menu.append(action);
+      document.body.append(menu);
+    });
+    main.append(card);
+  }
+
+  window.insertPost = insertPost;
+  const count = query.has('short') ? 1 : 14;
+  for (let i = 0; i < count; i++) insertPost(101 + i);
+</script>
+</html>

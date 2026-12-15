@@ -1,0 +1,298 @@
+"""Load the shipped Manifest V3 build in Chrome and exercise it on a local X fixture."""
+
+import os
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+import unittest
+from urllib.parse import urlparse
+
+from playwright.sync_api import expect, sync_playwright
+
+
+ROOT = Path(__file__).resolve().parents[1]
+EXTENSION = ROOT / "dist" / "chrome"
+FEED = "https://x.com/home"
+FIXTURE = Path(__file__).with_name("feed.html")
+FIREFOX_FIXTURE = os.environ.get("FEED_BROWSER") == "firefox-fixture"
+
+
+class ExtensionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not (EXTENSION / "manifest.json").is_file():
+            raise RuntimeError("Run npm run build:chrome before the browser tests")
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+
+    def setUp(self):
+        if FIREFOX_FIXTURE:
+            browser = self.playwright.firefox.launch()
+            self.addCleanup(browser.close)
+            self.context = browser.new_context(viewport={"width": 1200, "height": 820})
+            self.context.add_init_script(path=Path(__file__).with_name("extension-api-fixture.js"))
+            self.extension_url = "https://x.com/__extension__"
+            self.context.route("**/*", self._route_firefox_fixture)
+            self.page = self.context.new_page()
+            self.overlay = self.page.locator("#focusdeck-overlay-host")
+            return
+
+        profile = TemporaryDirectory(prefix="attention-guardrail-e2e-")
+        self.addCleanup(profile.cleanup)
+        self.context = self.playwright.chromium.launch_persistent_context(
+            profile.name,
+            channel="chromium",
+            executable_path=os.environ.get("CHROME_EXECUTABLE") or None,
+            headless=True,
+            viewport={"width": 1200, "height": 820},
+            ignore_default_args=["--disable-extensions"],
+            args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}"],
+        )
+        self.addCleanup(self.context.close)
+        self.context.route("**/*", self._route_fixture)
+        worker = (self.context.service_workers or [self.context.wait_for_event("serviceworker")])[0]
+        self.worker = worker
+        self.extension_url = worker.url.rsplit("/", 1)[0]
+        self.page = self.context.pages[0]
+        self.page.set_default_timeout(6500)
+        self.overlay = self.page.locator("#focusdeck-overlay-host")
+
+    @staticmethod
+    def _route_fixture(route):
+        if route.request.url.split("?", 1)[0] == FEED:
+            route.fulfill(path=FIXTURE, content_type="text/html")
+        else:
+            route.abort()
+
+    def _route_firefox_fixture(self, route):
+        url = urlparse(route.request.url)
+        if url.netloc != "x.com":
+            route.abort()
+            return
+        base = self.extension_url
+        if url.path == "/home":
+            html = FIXTURE.read_text() + f'''
+<script type="module">
+  import "{base}/background.js";
+  await import("{base}/content.js");
+</script>'''
+            route.fulfill(body=html, content_type="text/html")
+            return
+        path = EXTENSION / url.path.removeprefix("/__extension__/")
+        if not path.is_relative_to(EXTENSION) or not path.is_file():
+            route.abort()
+        elif path.name == "settings.html":
+            html = re.sub(r'<script type="module"[^>]*src="[^>]*></script>', "", path.read_text())
+            html = html.replace('href="/assets/', f'href="{base}/assets/')
+            html += f'''
+<script type="module">
+  import "{base}/background.js";
+  await import("{base}/settings.js");
+</script>'''
+            route.fulfill(body=html, content_type="text/html")
+        else:
+            route.fulfill(path=path, content_type="application/javascript" if path.suffix == ".js" else None)
+
+    def start(self, query="", post_count=10):
+        self.page.goto(FEED + query)
+        expect(self.page.locator("#post-101")).to_be_hidden()
+        self.overlay.get_by_role("button", name=f"Start {post_count}-post session").click()
+        self.focused(101)
+
+    def focused(self, id):
+        expect(self.page.locator("[data-focusdeck-focused='true']")).to_have_id(f"post-{id}")
+        expect(self.page.locator(f"#post-{id}")).to_be_visible()
+
+    def audit(self):
+        return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
+
+    def settings(self, **values):
+        tab = self.context.new_page()
+        tab.set_default_timeout(6500)
+        tab.goto(f"{self.extension_url}/settings/settings.html")
+        expect(tab.locator("#usageSummary")).to_contain_text("viewed today")
+        for name, value in values.items():
+            control = tab.locator(f"#{name}")
+            if isinstance(value, bool):
+                if control.is_checked() != value:
+                    tab.locator(f'label[for="{name}"]').click()
+                expect(control).to_be_checked(checked=value)
+            else:
+                control.fill(str(value))
+        tab.locator("#applyChanges").click()
+        expect(tab.locator("#status")).to_have_text("Changes saved")
+        tab.close()
+        self.page.bring_to_front()
+
+    def like(self, id):
+        self.page.locator(f"#post-{id}").get_by_role("button", name="Like", exact=True).click()
+
+    def test_settings_graphs_group_recorded_local_hours_and_clear_with_history(self):
+        settings_url = f"{self.extension_url}/settings/settings.html"
+        self.page.goto(settings_url)
+        charts = self.page.locator("#activityCharts")
+        expect(self.page.locator("#activityStatus")).to_have_text("No activity recorded yet.")
+        expect(charts).to_be_hidden()
+
+        # Two UTC hours map to the same local hour around a clock change.
+        seed = """async () => {
+          const rows = {
+            summer: {
+              hour: Date.UTC(2026, 9, 25, 0), timezoneOffset: -60,
+              domain: "x.com", blockedAttempts: 0, activeMs: 60000
+            },
+            winter: {
+              hour: Date.UTC(2026, 9, 25, 1), timezoneOffset: 0,
+              domain: "x.com", blockedAttempts: 0, activeMs: 120000
+            },
+            blocked: {
+              hour: Date.UTC(2026, 9, 25, 17), timezoneOffset: 0,
+              domain: "example.com", blockedAttempts: 4, activeMs: 0
+            }
+          };
+          await chrome.storage.local.set({ "guardrail:activity": { rows } });
+        }"""
+        (self.page if FIREFOX_FIXTURE else self.worker).evaluate(seed)
+        self.page.reload()
+
+        expect(charts).to_be_visible()
+        active = charts.locator("#activeTimeChart").get_by_role("img")
+        blocked = charts.locator("#blockedVisitsChart").get_by_role("img")
+        expect(active).to_have_accessible_name(re.compile("01:00 · 3m 0s"))
+        expect(blocked).to_have_accessible_name(re.compile("17:00 · 4 visits"))
+        expect(active.locator('[title="01:00 · 3m 0s"] span')).to_be_visible()
+        expect(blocked.locator('[title="17:00 · 4 visits"] span')).to_be_visible()
+
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.get_by_role("button", name="Clear history").click()
+        expect(charts).to_be_hidden()
+        expect(self.page.locator("#activityStatus")).to_have_text("Activity history cleared.")
+
+    def test_home_only_shows_curated_navigation_and_centres_the_post(self):
+        self.start()
+        primary = self.page.get_by_role("navigation", name="Primary")
+        expect(primary.get_by_role("link", name="Profile")).to_be_visible()
+        expect(primary.get_by_role("link", name="Post")).to_be_visible()
+        expect(primary.get_by_role("link", name="Notifications")).to_have_count(0)
+        expect(primary.get_by_role("link", name="Chats")).to_have_count(0)
+        expect(self.page.locator("aside[data-testid]")).to_be_hidden()
+        tabs = self.page.get_by_role("tablist")
+        expect(tabs.get_by_role("tab")).to_have_text(["For you", "Following"])
+        self.page.evaluate("""document.querySelector('[role="tablist"]').insertAdjacentHTML(
+            'beforeend', '<button type="button" role="tab">Another feed</button>')""")
+        expect(tabs.get_by_role("tab")).to_have_text(["For you", "Following"])
+        tabs.get_by_role("tab", name="Following").click()
+        expect(tabs.get_by_role("tab", name="Following")).to_have_attribute("aria-selected", "true")
+        self.focused(101)
+        self.assertTrue(self.page.locator("#post-101").evaluate(
+            "node => Math.abs(node.getBoundingClientRect().x + node.offsetWidth / 2 - window.innerWidth / 2) <= 2"
+        ))
+        expect(self.overlay.get_by_role("button", name="Open", exact=True)).to_have_count(0)
+        expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+        if os.environ.get("FEED_SCREENSHOT"):
+            self.page.screenshot(path=os.environ["FEED_SCREENSHOT"], animations="disabled")
+
+    def test_following_switch_recovers_when_its_native_cards_replace_the_feed(self):
+        self.start("?switchFeed")
+        self.page.keyboard.press("ArrowDown")
+        self.focused(102)
+        self.page.get_by_role("tab", name="Following").click()
+        self.focused(201)
+        self.page.keyboard.press("ArrowDown")
+        self.focused(202)
+        self.assertEqual(self.audit(), [])
+
+    def test_neutral_navigation_does_not_send_feedback(self):
+        self.start()
+        self.page.keyboard.press("ArrowDown")
+        self.focused(102)
+        self.page.keyboard.press("ArrowUp")
+        self.focused(101)
+        self.page.mouse.wheel(-140, 0)
+        self.page.keyboard.press("ArrowRight")
+        self.focused(101)
+        self.assertEqual(self.audit(), [])
+
+    def test_native_like_and_explicit_feedback_advance_once(self):
+        self.start("?frame")
+        self.like(101)
+        self.focused(102)
+        self.overlay.get_by_role("button", name="Not interested", exact=True).click()
+        self.focused(103)
+        expect(self.page.locator("#post-102")).to_have_count(0)
+        self.assertEqual(self.audit(), ["like:101", "not-interested:102"])
+
+    def test_wheel_momentum_only_advances_once_per_gesture(self):
+        self.start()
+        self.page.mouse.wheel(0, 140)
+        self.page.mouse.wheel(0, 135)
+        self.focused(102)
+        self.page.wait_for_timeout(280)
+        self.page.mouse.wheel(0, 140)
+        self.focused(103)
+        self.page.wait_for_timeout(280)
+        self.page.mouse.wheel(0, -140)
+        self.focused(102)
+        self.assertEqual(self.audit(), [])
+
+    def test_long_post_can_scroll_without_exposing_the_next_post(self):
+        self.start("?tall")
+        post = self.page.locator("#post-101")
+        top = post.evaluate("node => node.getBoundingClientRect().top")
+        self.page.mouse.wheel(0, 1900)
+        self.page.mouse.wheel(0, 190)
+        self.focused(101)
+        self.assertLess(post.evaluate("node => node.getBoundingClientRect().top"), top - 10)
+        expect(self.page.locator("#post-102")).to_be_hidden()
+        self.page.wait_for_timeout(280)
+        self.page.mouse.wheel(0, 140)
+        self.focused(102)
+
+    def test_native_unlike_does_not_advance(self):
+        self.start("?liked")
+        self.page.locator("#post-101").get_by_role("button", name="Unlike", exact=True).click()
+        self.focused(101)
+        self.assertEqual(self.audit(), ["unlike:101"])
+
+    def test_unconfirmed_like_keeps_the_current_post(self):
+        self.start("?unconfirmedLike")
+        self.like(101)
+        expect(self.overlay.get_by_text("X hasn’t confirmed the like.", exact=False)).to_be_visible()
+        self.focused(101)
+        expect(self.page.locator("#post-102")).to_be_hidden()
+        self.assertEqual(self.audit(), ["like:101"])
+
+    def test_missing_feedback_never_picks_another_menu_action(self):
+        self.start("?missingFeedback")
+        self.overlay.get_by_role("button", name="Not interested", exact=True).click()
+        expect(self.overlay.get_by_text("X doesn’t offer Not interested", exact=False)).to_be_visible()
+        self.focused(101)
+        self.assertEqual(self.audit(), [])
+
+    def test_last_daily_post_can_be_voted_on_and_a_reload_honors_the_cap(self):
+        self.settings(sharedDailyLimit=2)
+        self.start(post_count=2)
+        self.like(101)
+        self.focused(102)
+        expect(self.page.locator("#post-103")).to_be_hidden()
+        self.like(102)
+        expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
+        self.page.keyboard.press("ArrowRight")
+        self.assertEqual(self.audit(), ["like:101", "like:102"])
+        self.page.reload()
+        expect(self.overlay.get_by_role("button", name="Close tab")).to_be_visible()
+        expect(self.page.locator("#post-103")).to_be_hidden()
+
+    def test_waiting_for_next_post_does_not_repeat_an_accepted_action(self):
+        self.start("?short")
+        self.overlay.get_by_role("button", name="Not interested", exact=True).click()
+        expect(self.overlay.get_by_text("Waiting for another post", exact=False)).to_be_visible()
+        self.page.evaluate("insertPost(102)")
+        expect(self.page.locator("#post-102")).to_be_hidden()
+        self.page.mouse.wheel(0, 125)
+        self.focused(102)
+        self.assertEqual(self.audit(), ["not-interested:101"])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

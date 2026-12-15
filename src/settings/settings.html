@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Attention Guardrail Settings</title>
+    <script type="module" src="./theme-preload.ts"></script>
+    <link rel="stylesheet" href="./settings.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <svg class="brand-icon" viewBox="0 0 16 16" width="40" height="40" aria-hidden="true">
+          <rect width="16" height="16" rx="3.5" fill="#3346d3" />
+          <rect x="5" y="3" width="8" height="7" rx="1.5" fill="#ffffff" fill-opacity="0.5" />
+          <rect x="3" y="6" width="8" height="7" rx="1.5" fill="#ffffff" />
+          <rect x="5" y="8" width="4" height="1" rx="0.5" fill="#3346d3" />
+          <rect x="5" y="10" width="2.5" height="1" rx="0.5" fill="#3346d3" />
+        </svg>
+        <div>
+          <h1>Attention Guardrail</h1>
+          <p>Manage your browsing settings. Everything stays on this device.</p>
+        </div>
+      </header>
+
+      <main class="sections">
+        <section class="section" aria-labelledby="limitHeading">
+          <h2 id="limitHeading">Daily limit</h2>
+          <div class="group limit-group">
+            <div class="limit">
+              <label class="limit-field">
+                <input id="sharedDailyLimit" type="number" min="0" step="1" value="20" inputmode="numeric" aria-describedby="limitHint" />
+                <span>posts a day</span>
+              </label>
+              <p id="limitHint" class="hint">Counts across all sessions and resets at midnight. Set to 0 for no limit.</p>
+            </div>
+            <div class="usage">
+              <div class="meter" aria-hidden="true"><span id="usageMeter"></span></div>
+              <div class="usage-row">
+                <p id="usageSummary">Loading today's count…</p>
+                <button id="clearDailyUsage" type="button" class="btn btn-quiet btn-small">Reset today's count</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="feedHeading">
+          <h2 id="feedHeading">Feed</h2>
+          <div class="group">
+            <label class="row" for="hideDistractingElements">
+              <span class="row-copy">
+                <strong>Hide distractions</strong>
+                <small>Hides the right sidebar (Search stays) and Explore, Follow, and Premium in the left menu.</small>
+              </span>
+              <span class="switch">
+                <input id="hideDistractingElements" type="checkbox" role="switch" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+            </label>
+            <label class="row" for="bypassFollowingFeed">
+              <span class="row-copy">
+                <strong>Let Following scroll freely</strong>
+                <small>The Following tab skips sessions and doesn't count toward your limits.</small>
+              </span>
+              <span class="switch">
+                <input id="bypassFollowingFeed" type="checkbox" role="switch" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+            </label>
+            <label class="row" for="requireDecision">
+              <span class="row-copy">
+                <strong>Require feedback outside X Home</strong>
+                <small>Home always allows neutral skips. Turn this off to use ↓ to skip on other X feeds as well.</small>
+              </span>
+              <span class="switch">
+                <input id="requireDecision" type="checkbox" role="switch" />
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+            </label>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="blockHeading">
+          <h2 id="blockHeading">Blocked websites</h2>
+          <div class="group">
+            <form class="row block-form" id="blockedSiteForm">
+              <label class="row-copy" for="blockedDomain">
+                <strong>Website domain</strong>
+                <small>Applies to the domain and its subdomains. Chrome may ask for site access.</small>
+                <input type="text" id="blockedDomain" placeholder="reddit.com" autocomplete="off" spellcheck="false" required />
+              </label>
+              <button class="btn btn-primary btn-small" type="submit">Block site</button>
+            </form>
+            <ul id="blockedSites" class="block-list"></ul>
+            <p id="blockStatus" class="block-status" role="status"></p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="activityHeading">
+          <h2 id="activityHeading">Activity history</h2>
+          <div class="group">
+            <div class="row">
+              <div class="row-copy">
+                <strong>Blocked visits and time on X</strong>
+                <small>Totals by local hour. Only time in a focused X tab counts, and counting pauses when Chrome detects inactivity.</small>
+              </div>
+              <div class="activity-actions">
+                <button id="exportActivity" type="button" class="btn btn-quiet btn-small" disabled>Export CSV</button>
+                <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
+              </div>
+            </div>
+            <div id="activityCharts" class="activity-charts" hidden>
+              <p>Across all recorded days, grouped by time of day in the local time recorded for each visit.</p>
+              <figure id="activeTimeChart">
+                <figcaption>Active time on X</figcaption>
+                <p class="activity-chart-empty">No active time recorded.</p>
+              </figure>
+              <figure id="blockedVisitsChart">
+                <figcaption>Blocked visits</figcaption>
+                <p class="activity-chart-empty">No blocked visits recorded.</p>
+              </figure>
+            </div>
+            <div class="activity-table">
+              <table aria-label="Hourly activity">
+                <thead><tr><th scope="col">Local hour</th><th scope="col">Site</th><th scope="col">Blocked visits</th><th scope="col">Active time</th></tr></thead>
+                <tbody id="activityRows"></tbody>
+              </table>
+            </div>
+            <p id="activityStatus" class="block-status" role="status"></p>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="appearanceHeading">
+          <h2 id="appearanceHeading">Appearance</h2>
+          <div class="group">
+            <div class="row">
+              <span class="row-copy">
+                <strong id="themeLabel">Theme</strong>
+                <small>Applies to the panels on X and this settings page.</small>
+              </span>
+              <div class="segmented" role="radiogroup" aria-labelledby="themeLabel">
+                <label>
+                  <input type="radio" name="themeMode" value="system" checked />
+                  <span>System</span>
+                </label>
+                <label>
+                  <input type="radio" name="themeMode" value="light" />
+                  <span>Light</span>
+                </label>
+                <label>
+                  <input type="radio" name="themeMode" value="dark" />
+                  <span>Dark</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="section" aria-labelledby="dataHeading">
+          <h2 id="dataHeading">Session data</h2>
+          <div class="group">
+            <div class="row">
+              <span class="row-copy">
+                <strong>Clear unfinished session</strong>
+                <small>Use this if a tab closed mid-session and you'd rather start fresh than resume.</small>
+              </span>
+              <button id="clearSnapshot" type="button" class="btn btn-quiet btn-small">Clear</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="savebar">
+        <p id="status" class="status" role="status" aria-live="polite">No unsaved changes</p>
+        <div class="savebar-actions">
+          <button id="resetDefaults" type="button" class="btn btn-quiet">Reset to defaults</button>
+          <button id="applyChanges" type="button" class="btn btn-primary">Save changes</button>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="./settings.ts"></script>
+    <script type="module" src="./blocking.ts"></script>
+    <script type="module" src="./activity.ts"></script>
+  </body>
+</html>

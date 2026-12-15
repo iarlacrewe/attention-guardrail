@@ -1,0 +1,36 @@
+{
+  "name": "attention-guardrail",
+  "version": "1.2.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "clean": "rm -rf dist",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "python3 -m unittest discover -s e2e -v",
+    "build:chrome": "node --import tsx scripts/build.ts chrome",
+    "build:firefox": "node --import tsx scripts/build.ts firefox",
+    "build": "npm run build:chrome && npm run build:firefox",
+    "release:chrome": "RELEASE=1 npm run build:chrome",
+    "release:firefox": "RELEASE=1 npm run build:firefox",
+    "release": "RELEASE=1 npm run build",
+    "pack:chrome": "mkdir -p release && rm -f release/attention-guardrail-chrome-v$npm_package_version.zip && cd dist/chrome && zip -r ../../release/attention-guardrail-chrome-v$npm_package_version.zip . -x '*.map'",
+    "pack:firefox": "mkdir -p release && rm -f release/attention-guardrail-firefox-v$npm_package_version.zip && cd dist/firefox && zip -r ../../release/attention-guardrail-firefox-v$npm_package_version.zip . -x '*.map'",
+    "pack:source": "mkdir -p release && rm -f release/attention-guardrail-source-v$npm_package_version.zip && git archive --format=zip --prefix=attention-guardrail/ --output=release/attention-guardrail-source-v$npm_package_version.zip HEAD",
+    "pack": "npm run pack:chrome && npm run pack:firefox && npm run pack:source"
+  },
+  "dependencies": {
+    "webextension-polyfill": "^0.12.0"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.302",
+    "@types/node": "^22.13.0",
+    "@types/webextension-polyfill": "^0.12.3",
+    "jsdom": "^26.1.0",
+    "sharp": "^0.35.6",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  }
+}
