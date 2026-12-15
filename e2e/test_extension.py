@@ -149,18 +149,20 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("#add-feed")).to_be_hidden()
         expect(post.locator("[aria-label='Native engagement']")).to_be_hidden()
         expect(footer.get_by_role("button")).to_have_text(["Like", "Not interested", "Next"])
+        expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
+        tabs = self.page.get_by_role("tablist")
+        composer = self.page.locator("#composer")
+        expect(tabs).to_be_in_viewport(ratio=1)
+        expect(composer).to_be_in_viewport(ratio=1)
         card_box, footer_box = post.bounding_box(), footer.bounding_box()
-        compose_box = self.page.locator("[data-testid='SideNav_NewTweet_Button']").bounding_box()
+        tabs_box, composer_box = tabs.bounding_box(), composer.bounding_box()
+        self.assertLessEqual(tabs_box["y"], 24, "The feed tabs should start near the top of the window")
+        self.assertLessEqual(tabs_box["y"] + tabs_box["height"], composer_box["y"] + 1)
+        self.assertGreaterEqual(card_box["y"], composer_box["y"] + composer_box["height"] - 1)
+        self.assertLessEqual(card_box["y"], composer_box["y"] + composer_box["height"] + 24)
         self.assertAlmostEqual(card_box["y"] + card_box["height"], footer_box["y"], delta=2)
         self.assertAlmostEqual(card_box["x"], footer_box["x"], delta=2)
         self.assertAlmostEqual(card_box["width"], footer_box["width"], delta=2)
-        overlaps = (
-            compose_box["x"] < card_box["x"] + card_box["width"]
-            and compose_box["x"] + compose_box["width"] > card_box["x"]
-            and compose_box["y"] < card_box["y"] + card_box["height"]
-            and compose_box["y"] + compose_box["height"] > card_box["y"]
-        )
-        self.assertFalse(overlaps, "The native composer overlaps the focused post")
 
     def test_settings_graphs_group_recorded_local_hours_and_clear_with_history(self):
         settings_url = f"{self.extension_url}/settings/settings.html"
@@ -203,11 +205,10 @@ class ExtensionTest(unittest.TestCase):
         expect(charts).to_be_hidden()
         expect(self.page.locator("#activityStatus")).to_have_text("Activity history cleared.")
 
-    def test_home_only_shows_curated_navigation_and_centres_the_post(self):
+    def test_home_only_shows_curated_navigation_and_keeps_the_composer_at_the_top(self):
         self.start("?spanish")
         primary = self.page.get_by_role("navigation", name="Primary")
         expect(primary.get_by_role("link", name="Perfil")).to_be_visible()
-        expect(primary.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_visible()
         self.capture_home("x-home-spanish-desktop")
         self.assert_home_geometry(self.page.locator("#post-101"))
         expect(primary.get_by_role("link", name="Notifications")).to_have_count(0)
@@ -226,6 +227,27 @@ class ExtensionTest(unittest.TestCase):
         ))
         expect(self.overlay.get_by_role("button", name="Open", exact=True)).to_have_count(0)
         expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
+
+    def test_virtual_feed_keeps_the_tabs_composer_and_buttons_in_place(self):
+        self.start("?spanish&virtual")
+        self.assert_home_geometry(self.page.locator("#post-101"))
+        for post_id in range(102, 108):
+            self.action("Next")
+            self.focused(post_id)
+            self.assert_home_geometry(self.page.locator(f"#post-{post_id}"))
+
+        composer = self.page.get_by_role("textbox", name="¿Qué está pasando?")
+        composer.fill("Borrador")
+        expect(composer).to_have_text("Borrador")
+        self.page.locator("#composer [contenteditable]").evaluate("node => node.style.minHeight = '120px'")
+        self.page.wait_for_function("""() => {
+            const post = document.querySelector("[data-focusdeck-focused='true']");
+            return post.getBoundingClientRect().top >= document.querySelector("#composer").getBoundingClientRect().bottom;
+        }""")
+        self.assert_home_geometry(self.page.locator("#post-107"))
+        self.capture_home("x-home-virtual-feed")
+        self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+        self.assertEqual(self.audit(), [])
 
     def test_following_switch_recovers_when_its_native_cards_replace_the_feed(self):
         self.start("?switchFeed")

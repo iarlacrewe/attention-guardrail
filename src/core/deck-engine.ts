@@ -29,6 +29,7 @@ interface RuntimeState {
 interface EngineCallbacks {
   observeFeed?: boolean;
   advanceOnDecision?: boolean;
+  scrollOnNavigate?: boolean;
   reconcileOwnership?: (snapshot: SessionSnapshot) => Promise<SessionSnapshot | null>;
   onComplete?: (summary: SessionSummary) => void;
   onDailyLimitReached?: () => void;
@@ -626,7 +627,7 @@ export class DeckEngine {
         state.snapshot.stats.viewedCount = state.viewedIdSet.size;
         this.callbacks.onDailyUsageUpdated?.(this.dailyUsage);
       }
-      if (selection === "navigate") {
+      if (selection === "navigate" && this.callbacks.scrollOnNavigate !== false) {
         this.adapter.focusItem(handle);
         // Ignore the scroll event produced by centering this explicit selection.
         this.feedScrollOffsets = this.getFeedScrollOffsets();

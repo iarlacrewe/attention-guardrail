@@ -1,4 +1,5 @@
 import { detectHomeTab } from "./following-bypass";
+import { X_CARD_SELECTOR } from "@/adapters/x-dom";
 
 import type { PostDecision } from "@/types/adapter";
 
@@ -7,11 +8,20 @@ const TABS_ATTR = "data-focusdeck-home-tabs";
 const PRIMARY_ATTR = "data-focusdeck-home-primary";
 const NAV_ATTR = "data-focusdeck-home-nav";
 const HIDDEN_ATTR = "data-focusdeck-home-hidden";
-const POST_ATTR = "data-focusdeck-home-compose";
 const ACTIONS_ATTR = "data-focusdeck-home-actions";
 const ACTIVE_ATTR = "data-focusdeck-home-active";
+const ROW_ATTR = "data-focusdeck-home-row";
+const COMPOSER_SELECTOR = "[data-testid='tweetTextarea_0'], [data-testid='tweetButtonInline']";
+const OFFSET_PROPERTY = "--guardrail-post-offset";
+const ROW_OFFSET_PROPERTY = "--guardrail-row-offset";
+const HEIGHT_PROPERTY = "--guardrail-post-height";
+const POST_GAP = 8;
 const NATIVE_ACTION_SELECTOR = "[role='group']:has([data-testid='like'], [data-testid='unlike'], [data-testid='reply'], [data-testid='retweet'], [data-engagement-action])";
 let homeActions: HTMLElement | null = null;
+let homeCard: HTMLElement | null = null;
+let homeRow: HTMLElement | null = null;
+let homeChrome: HTMLElement[] = [];
+let homeResizeObserver: ResizeObserver | null = null;
 const HEADER_SELECTOR = "header[role='banner'], nav[aria-label='Primary' i], nav[aria-label='Principal' i]";
 const correctedTabs = new WeakSet<HTMLElement>();
 
@@ -20,7 +30,6 @@ export const X_HOME_STYLE = `
     --guardrail-post-width: min(40rem, calc(100vw - 2rem));
     --guardrail-home-line: color-mix(in srgb, CanvasText 15%, Canvas);
     --guardrail-home-panel: color-mix(in srgb, CanvasText 3%, Canvas);
-    --guardrail-home-edge: 74px;
     --guardrail-home-footer: 56px;
     overscroll-behavior: none;
     scrollbar-width: none;
@@ -44,7 +53,8 @@ export const X_HOME_STYLE = `
     max-width: var(--guardrail-post-width) !important;
     margin-inline: auto !important;
     border-inline: none !important;
-    padding-block: max(var(--guardrail-home-edge), calc(50dvh - 10rem)) 52dvh;
+    padding-block: 0 !important;
+    justify-content: flex-start !important;
     flex: 0 1 auto !important;
   }
   html[${X_HOME_ATTR}] [${PRIMARY_ATTR}]:not(main) > :first-child:has([${TABS_ATTR}]) {
@@ -67,57 +77,27 @@ export const X_HOME_STYLE = `
     max-width: min(9rem, calc((100vw - var(--guardrail-post-width)) / 2 - 1.5rem)) !important;
     z-index: 5;
   }
-  html[${X_HOME_ATTR}] [${POST_ATTR}] {
-    display: inline-flex !important;
-    align-items: center;
-    width: max-content !important;
-    min-width: 0 !important;
-    max-width: 100% !important;
-    min-height: 0 !important;
-    height: auto !important;
-    margin: .25rem 0;
-    padding: .45rem .8rem !important;
-    border: 1px solid var(--guardrail-home-line) !important;
-    border-radius: 999px;
-    color: CanvasText !important;
-    background: Canvas !important;
-    box-shadow: none !important;
-    font: 600 .875rem/1.25 system-ui, sans-serif;
-  }
-  html[${X_HOME_ATTR}] [${POST_ATTR}] > * { display: none !important; }
-  html[${X_HOME_ATTR}] [${POST_ATTR}]::after { content: "Post"; }
   html[${X_HOME_ATTR}] :is([data-testid*='grok' i][data-testid*='drawer' i], [data-testid*='chat' i][data-testid*='drawer' i],
      [data-testid*='message' i][data-testid*='drawer' i], [data-testid*='dmDrawer' i],
      [aria-label='Grok' i], [aria-label='Chat' i], [aria-label='Messages' i],
      [aria-label='Mensajes' i], a[href='/grok'], a[href='/messages']):not([${PRIMARY_ATTR}] *, [role='menu'] *) {
     display: none !important;
   }
-  html[${X_HOME_ATTR}] [${TABS_ATTR}] {
-    position: fixed !important;
-    top: .75rem;
-    left: 50%;
-    width: min(22rem, 54vw) !important;
-    min-height: 2.75rem;
-    transform: translateX(-50%);
-    border: 1px solid var(--guardrail-home-line);
-    border-radius: 999px;
-    background: Canvas;
-    color: CanvasText;
-    overflow: hidden;
-    z-index: 4;
-  }
-  html[${X_HOME_ATTR}] [${TABS_ATTR}] [role='tab'] {
-    min-height: 2.75rem;
-  }
   html[${X_HOME_ATTR}] [data-focusdeck-focused='true'] {
     border: 1px solid var(--guardrail-home-line);
     border-radius: 1.25rem 1.25rem 0 0 !important;
     min-height: 0 !important;
-    max-height: max(8rem, calc(100dvh - var(--guardrail-home-edge) - var(--guardrail-home-footer) - 1rem));
+    box-sizing: border-box;
+    max-height: var(${HEIGHT_PROPERTY}, calc(100dvh - var(--guardrail-home-footer) - 1rem)) !important;
+    translate: 0 var(${OFFSET_PROPERTY}, 0px);
+    z-index: 1;
     overflow-y: auto !important;
     overscroll-behavior: contain;
     box-shadow: 0 10px 36px color-mix(in srgb, CanvasText 9%, transparent) !important;
-    scroll-margin-block: var(--guardrail-home-edge);
+  }
+  html[${X_HOME_ATTR}] [${ROW_ATTR}] {
+    translate: 0 var(${ROW_OFFSET_PROPERTY}, 0px);
+    z-index: 1;
   }
   html[${X_HOME_ATTR}] [data-focusdeck-focused='true'] ${NATIVE_ACTION_SELECTOR} {
     display: none !important;
@@ -135,7 +115,9 @@ export const X_HOME_STYLE = `
     border-radius: 0 0 1.25rem 1.25rem;
     background: Canvas;
     color: CanvasText;
-    scroll-margin-top: var(--guardrail-home-edge);
+    position: relative;
+    z-index: 1;
+    translate: 0 var(${OFFSET_PROPERTY}, 0px);
   }
   html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button {
     min-height: 2.5rem;
@@ -153,19 +135,13 @@ export const X_HOME_STYLE = `
   }
   html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button[hidden] { display: none; }
   html[${X_HOME_ATTR}] [${ACTIONS_ATTR}]:has(button[hidden]) button[data-next] { grid-column: 1 / -1; }
-  @media (max-width: 960px) {
-    html[${X_HOME_ATTR}] { --guardrail-home-edge: 110px; }
+  @media (max-width: 860px) {
     html[${X_HOME_ATTR}] [${NAV_ATTR}] {
-      top: 3.65rem;
-      left: 50%;
-      max-width: calc(100vw - 2rem) !important;
-      transform: translateX(-50%);
-    }
-    html[${X_HOME_ATTR}] [${NAV_ATTR}] nav {
-      display: flex !important;
-      flex-direction: row !important;
-      align-items: center;
-      gap: .5rem;
+      position: relative !important;
+      top: auto;
+      left: auto;
+      margin-inline: auto;
+      max-width: var(--guardrail-post-width) !important;
     }
   }
 `;
@@ -185,7 +161,7 @@ export function applyXHomeLayout(enabled: boolean): void {
     if (!root.hasAttribute(X_HOME_ATTR)) return;
     root.removeAttribute(X_HOME_ATTR);
     clearXHomeActions();
-    for (const attr of [TABS_ATTR, PRIMARY_ATTR, NAV_ATTR, HIDDEN_ATTR, POST_ATTR]) {
+    for (const attr of [TABS_ATTR, PRIMARY_ATTR, NAV_ATTR, HIDDEN_ATTR]) {
       document.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
     }
     return;
@@ -197,7 +173,7 @@ export function applyXHomeLayout(enabled: boolean): void {
   root.setAttribute(X_HOME_ATTR, "");
   primary.setAttribute(PRIMARY_ATTR, "");
 
-  for (const tablist of (main ?? primary).querySelectorAll("[role='tablist']")) {
+  for (const tablist of primary.querySelectorAll("[role='tablist']")) {
     const tabs = Array.from(tablist.querySelectorAll<HTMLElement>("[role='tab']"));
     const keep = (tab: HTMLElement) => detectHomeTab(tab) !== null;
     if (!tabs.some(keep)) continue;
@@ -210,10 +186,12 @@ export function applyXHomeLayout(enabled: boolean): void {
       }
       slot.toggleAttribute(HIDDEN_ATTR, !keep(tab));
     }
-    const strip = tablist.parentElement;
-    const controls = strip && strip !== primary && !strip.querySelector("article, [data-testid='cellInnerDiv']")
-      ? strip.querySelectorAll("button, a[href], [role='button']")
-      : tablist.querySelectorAll("button, a[href], [role='button']");
+    let strip: Element = tablist;
+    const excluded = `article, [data-testid='cellInnerDiv'], ${COMPOSER_SELECTOR}`;
+    while (strip.parentElement && strip.parentElement !== primary && !strip.parentElement.querySelector(excluded)) {
+      strip = strip.parentElement;
+    }
+    const controls = strip.querySelectorAll("button, a[href], [role='button']");
     for (const control of controls) {
       if (!tabs.some((tab) => tab.contains(control) || control.contains(tab))) {
         control.setAttribute(HIDDEN_ATTR, "");
@@ -229,38 +207,86 @@ export function applyXHomeLayout(enabled: boolean): void {
   const navigation = Array.from(document.querySelectorAll(HEADER_SELECTOR));
   for (const header of navigation.filter((node) => !node.parentElement?.closest(HEADER_SELECTOR))) {
     const controls = Array.from(header.querySelectorAll<HTMLElement>("a[href], button, [role='button']"));
-    const isPost = (control: HTMLElement) => control.getAttribute("data-testid") === "SideNav_NewTweet_Button" ||
-      control.getAttribute("href")?.split(/[?#]/)[0] === "/compose/post";
     const keep = controls.filter((control) => {
       const label = (control.getAttribute("aria-label") || control.textContent || "").trim();
       const id = control.getAttribute("data-testid") ?? "";
-      return id === "AppTabBar_Profile_Link" || isPost(control) || /^(profile|perfil)$/i.test(label);
+      return id === "AppTabBar_Profile_Link" || /^(profile|perfil)$/i.test(label);
     });
-    // Keep native profile and composer handlers mounted.
+    // Only the profile belongs in the sidebar. The inline composer remains in the primary column.
     header.toggleAttribute(HIDDEN_ATTR, keep.length === 0);
     header.toggleAttribute(NAV_ATTR, keep.length > 0);
     for (const control of controls) {
       control.toggleAttribute(HIDDEN_ATTR, !keep.some((item) => item.contains(control) || control.contains(item)));
-      control.toggleAttribute(POST_ATTR, isPost(control));
     }
   }
 }
 
-function scrollCard(card: HTMLElement, delta: number): void {
-  let parent = card.parentElement;
-  while (parent && parent !== document.body) {
-    if (/auto|scroll/.test(window.getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) {
-      parent.scrollBy({ top: delta, behavior: "instant" });
-      return;
-    }
-    parent = parent.parentElement;
+function resetHomeScroll(primary: HTMLElement): void {
+  for (let parent: HTMLElement | null = primary; parent; parent = parent.parentElement) {
+    if (parent.scrollTop) parent.scrollTop = 0;
   }
-  window.scrollBy({ top: delta, behavior: "instant" });
+  if (document.scrollingElement?.scrollTop) document.scrollingElement.scrollTop = 0;
+}
+
+function placeAtTop(): void {
+  const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
+  if (!primary || !homeActions?.isConnected) return;
+  resetHomeScroll(primary);
+  const top = homeChrome.reduce((bottom, element) =>
+    element.isConnected ? Math.max(bottom, element.getBoundingClientRect().bottom) : bottom,
+    Math.max(0, primary.getBoundingClientRect().top));
+
+  // Keep native posts in their virtualized rows so X retains its handlers and feed identities.
+  // Offset only the presented row and its footer to the space below X's own header and composer.
+  const footer = homeActions;
+  const align = (element: HTMLElement, y: number, property = OFFSET_PROPERTY) => {
+    const currentOffset = parseFloat(element.style.getPropertyValue(property)) || 0;
+    const naturalTop = element.getBoundingClientRect().top - currentOffset;
+    const offset = Math.round(y - naturalTop);
+    if (offset !== currentOffset) element.style.setProperty(property, `${offset}px`);
+  };
+  if (!homeCard?.isConnected) {
+    align(footer, top + POST_GAP);
+    return;
+  }
+
+  const cardTop = top + POST_GAP;
+  const available = `${Math.max(1, Math.floor(window.innerHeight - cardTop - footer.offsetHeight - POST_GAP))}px`;
+  if (homeCard.style.getPropertyValue(HEIGHT_PROPERTY) !== available) {
+    homeCard.style.setProperty(HEIGHT_PROPERTY, available);
+  }
+  const row = homeRow ?? homeCard;
+  align(row, cardTop + row.getBoundingClientRect().top - homeCard.getBoundingClientRect().top,
+    homeRow ? ROW_OFFSET_PROPERTY : OFFSET_PROPERTY);
+  align(footer, homeCard.getBoundingClientRect().bottom);
+}
+
+function clearPreviousCardStyle(): void {
+  if (!homeCard) return;
+  homeCard.style.removeProperty(OFFSET_PROPERTY);
+  homeCard.style.removeProperty(HEIGHT_PROPERTY);
+  homeRow?.style.removeProperty(ROW_OFFSET_PROPERTY);
+  homeRow?.removeAttribute(ROW_ATTR);
+}
+
+function getNativeRow(card: HTMLElement | null): HTMLElement | null {
+  const row = card?.closest<HTMLElement>("[data-testid='cellInnerDiv']");
+  if (!row || row === card) return null;
+  const posts = Array.from(row.querySelectorAll(X_CARD_SELECTOR));
+  return posts.every((post) => card?.contains(post)) ? row : null;
 }
 
 export function clearXHomeActions(): void {
+  if (!homeActions) return;
+  clearPreviousCardStyle();
+  homeCard = null;
+  homeRow = null;
   homeActions?.remove();
   homeActions = null;
+  homeResizeObserver?.disconnect();
+  homeResizeObserver = null;
+  homeChrome = [];
+  window.removeEventListener("resize", placeAtTop);
   document.documentElement.removeAttribute(ACTIVE_ATTR);
 }
 
@@ -297,19 +323,34 @@ export function syncXHomeActions(
   homeActions.querySelectorAll<HTMLButtonElement>("button:not([data-next])").forEach((button) => {
     button.hidden = !card;
   });
+  const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
+  const chrome = Array.from(primary?.querySelectorAll<HTMLElement>(`[${TABS_ATTR}], ${COMPOSER_SELECTOR}`) ?? []);
+  const row = getNativeRow(card);
+  const changed = homeCard !== card || homeRow !== row || chrome.length !== homeChrome.length ||
+    chrome.some((element, index) => element !== homeChrome[index]);
+  if (homeCard !== card || homeRow !== row) clearPreviousCardStyle();
+  homeCard = card;
+  homeRow = row;
+  homeRow?.setAttribute(ROW_ATTR, "");
+  homeChrome = chrome;
+
+  const focused = homeActions.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
   if (card && card.nextElementSibling !== homeActions) {
-    const focused = homeActions.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
     card.after(homeActions);
-    const rect = card.getBoundingClientRect();
-    const edge = document.documentElement.clientWidth <= 960 ? 110 : 74;
-    const top = Math.max(edge, (window.innerHeight - rect.height - homeActions.offsetHeight) / 2);
-    if (Math.abs(rect.top - top) > 1) scrollCard(card, rect.top - top);
-    focused?.focus({ preventScroll: true });
-  } else if (!card) {
-    const primary = document.querySelector(`[${PRIMARY_ATTR}]`);
-    if (primary && homeActions.parentElement !== primary) {
-      primary.prepend(homeActions);
-      homeActions.scrollIntoView?.({ block: "center", behavior: "instant" });
-    }
+  } else if (!card && primary && homeActions.parentElement !== primary) {
+    primary.append(homeActions);
   }
+
+  if (changed) {
+    if (typeof ResizeObserver !== "undefined") {
+      homeResizeObserver ??= new ResizeObserver(placeAtTop);
+      homeResizeObserver.disconnect();
+      for (const element of [...homeChrome, homeActions, ...(card ? [card] : [])]) {
+        homeResizeObserver.observe(element);
+      }
+    }
+    window.addEventListener("resize", placeAtTop);
+  }
+  placeAtTop();
+  focused?.focus({ preventScroll: true });
 }
