@@ -12,7 +12,7 @@ const ACTIONS_ATTR = "data-focusdeck-home-actions";
 const ACTIVE_ATTR = "data-focusdeck-home-active";
 const NATIVE_ACTION_SELECTOR = "[role='group']:has([data-testid='like'], [data-testid='unlike'], [data-testid='reply'], [data-testid='retweet'], [data-engagement-action])";
 let homeActions: HTMLElement | null = null;
-const HEADER_SELECTOR = "header[role='banner'], nav[role='navigation'], nav[aria-label]";
+const HEADER_SELECTOR = "header[role='banner'], nav[aria-label='Primary' i], nav[aria-label='Principal' i]";
 const correctedTabs = new WeakSet<HTMLElement>();
 
 export const X_HOME_STYLE = `
