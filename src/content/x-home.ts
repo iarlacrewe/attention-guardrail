@@ -1,6 +1,7 @@
 import { detectHomeTab } from "./following-bypass";
 import { X_CARD_SELECTOR } from "@/adapters/x-dom";
 import { setXUsagePanel, X_USAGE_STYLE } from "./x-usage";
+import { ACTIONS_ATTR, createXPostControls, installXPostMenu, makeXIcon, syncXPostControls, X_POST_CONTROLS_STYLE } from "./x-post-controls";
 
 import type { PostDecision } from "@/types/adapter";
 
@@ -9,15 +10,19 @@ export const X_LAYOUT_ATTR = "data-guardrail-x-layout";
 const TABS_ATTR = "data-focusdeck-home-tabs";
 const PRIMARY_ATTR = "data-focusdeck-home-primary";
 const NAV_ATTR = "data-focusdeck-home-nav";
-const HIDDEN_ATTR = "data-focusdeck-home-hidden";
 const HOME_HIDDEN_ATTR = "data-guardrail-home-hidden";
-const ACTIONS_ATTR = "data-focusdeck-home-actions";
 const ACTIVE_ATTR = "data-focusdeck-home-active";
 const ROW_ATTR = "data-focusdeck-home-row";
 const COMPOSER_SELECTOR = "[data-testid='tweetTextarea_0'], [data-testid='tweetButtonInline']";
-const SETTINGS_ATTR = "data-guardrail-x-settings";
+const TAB_BRANCH_ATTR = "data-guardrail-home-tab-branch";
+const TAB_ALLOWED_ATTR = "data-guardrail-home-tab-allowed";
+const NATIVE_NAV_ATTR = "data-guardrail-native-sidebar";
+const NAV_ITEM_ATTR = "data-guardrail-nav-item";
 const SEARCH_ATTR = "data-guardrail-x-search";
-const NAV_CONTROL = `:is([${SETTINGS_ATTR}], [${SEARCH_ATTR}] > button)`;
+const PROFILE_SELECTOR = "a[data-testid='AppTabBar_Profile_Link'], a[data-slot='profile-link']";
+const HEADER_SELECTOR = "header, [role='banner'], nav[aria-label='Primary' i], nav[aria-label='Principal' i], [data-testid='primaryNavigation'], [role='navigation'][aria-label='Primary' i]";
+const POST_TRIGGER_SELECTOR = "[data-testid='SideNav_NewTweet_Button'], [data-testid='SideNav_AccountSwitcher_Button'], a[href='/compose/post'], a[href^='/compose/post?']";
+const HOME_TAB_SELECTOR = "[role='tab'], [data-slot='xds-tab'], [data-slot='xds-tabs-trigger'], button, a[href], [role='button']";
 const NEW_POSTS_SELECTOR = "[data-testid='pillButton'], [data-testid='newPostsPill'], [data-testid='showMorePosts']";
 const NEW_POSTS_LABEL = /^(?:(?:show|view)\s+(?:[\d,.]+\s+)?(?:(?:new|more)\s+)?posts|mostrar\s+(?:[\d.,]+\s+)?(?:posts|publicaciones|nuevos posts))\b/i;
 const OFFSET_PROPERTY = "--guardrail-post-offset";
@@ -25,40 +30,6 @@ const ROW_OFFSET_PROPERTY = "--guardrail-row-offset";
 const HEIGHT_PROPERTY = "--guardrail-post-height";
 const POST_GAP = 8;
 const NATIVE_ACTION_SELECTOR = "[role='group']:has([data-testid='like'], [data-testid='unlike'], [data-testid='reply'], [data-testid='retweet'], [data-engagement-action])";
-const NATIVE_CONTROLS = {
-  repost: "[data-testid='retweet'], [data-testid='unretweet'], [data-engagement-action='retweet'] button",
-  like: "[data-testid='like'], [data-testid='unlike'], [data-engagement-action='like'] button",
-  views: "a[href$='/analytics']"
-};
-const ICONS = {
-  repost: "M3 8l4-4 4 4M7 4v12a2 2 0 0 0 2 2h3m9-2-4 4-4-4m4 4V8a2 2 0 0 0-2-2h-3",
-  like: "M12 20l-1-.8C5.7 15 3 12.4 3 8.8A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 9 2.8c0 3.6-2.7 6.2-8 10.4z",
-  views: "M5 19v-5m5 5V9m5 10V5m5 14V8",
-  feedback: "M12 10v5m0 2.5v.1M4 18V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z",
-  next: "M4 12h15m-6-6 6 6-6 6",
-  search: "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-1.5 4.5L21 21",
-  settings: "M4 6h16M4 12h16M4 18h16M8 3v6m8 0v6m-6 0v6"
-};
-type ActionIcon = keyof typeof ICONS;
-
-function makeIcon(icon: ActionIcon): SVGSVGElement {
-  const namespace = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(namespace, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "19");
-  svg.setAttribute("height", "19");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(namespace, "path");
-  path.setAttribute("d", ICONS[icon]);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.7");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.append(path);
-  return svg;
-}
-
 function createSearch(): HTMLElement {
   const search = document.createElement("div");
   search.setAttribute(SEARCH_ATTR, "");
@@ -69,7 +40,8 @@ function createSearch(): HTMLElement {
   toggle.setAttribute("aria-expanded", "false");
   const label = document.createElement("span");
   label.textContent = "Search";
-  toggle.append(makeIcon("search"), label);
+  toggle.setAttribute(NAV_ITEM_ATTR, "");
+  toggle.append(makeXIcon("search"), label);
 
   const form = document.createElement("form");
   form.hidden = true;
@@ -110,11 +82,15 @@ let homeCard: HTMLElement | null = null;
 let homeRow: HTMLElement | null = null;
 let homeChrome: HTMLElement[] = [];
 let homeResizeObserver: ResizeObserver | null = null;
-const HEADER_SELECTOR = "header[role='banner'], nav[aria-label='Primary' i], nav[aria-label='Principal' i]";
-const correctedTabs = new WeakSet<HTMLElement>();
+let sideNav: HTMLElement | null = null;
+let nativeProfile: HTMLAnchorElement | null = null;
+let activeTabStrip: HTMLElement | null = null;
+let correctedTab: HTMLElement | null = null;
+let postMenu: ReturnType<typeof installXPostMenu> | null = null;
 
 export const X_HOME_STYLE = `
   ${X_USAGE_STYLE}
+  ${X_POST_CONTROLS_STYLE}
   html[${X_LAYOUT_ATTR}] {
     --guardrail-post-width: min(40rem, calc(100vw - 2rem));
     --guardrail-home-line: color-mix(in srgb, CanvasText 15%, Canvas);
@@ -153,38 +129,47 @@ export const X_HOME_STYLE = `
     max-width: none !important;
     margin-inline: auto !important;
   }
-  html[${X_LAYOUT_ATTR}] [${HIDDEN_ATTR}],
+  html[${X_LAYOUT_ATTR}] :is([${NATIVE_NAV_ATTR}], [data-testid='sidebarColumn'], aside[aria-label='Timeline: Trending now']),
+  html[${X_LAYOUT_ATTR}] :is(${POST_TRIGGER_SELECTOR}):not(main *),
+  html[${X_LAYOUT_ATTR}] :is(${HEADER_SELECTOR}):not(main *, [${NAV_ATTR}]),
   html[${X_HOME_ATTR}] [${HOME_HIDDEN_ATTR}],
-  html[${X_LAYOUT_ATTR}] :is([data-testid='sidebarColumn'], aside[aria-label='Timeline: Trending now']),
+  html[${X_HOME_ATTR}] [${TABS_ATTR}] > :not([${TAB_BRANCH_ATTR}]),
+  html[${X_HOME_ATTR}] [${TABS_ATTR}] [${TAB_BRANCH_ATTR}]:not([${TAB_ALLOWED_ATTR}]) > :not([${TAB_BRANCH_ATTR}]),
   html[${X_HOME_ATTR}] [${PRIMARY_ATTR}] :is(${NEW_POSTS_SELECTOR}):not(:is(${X_CARD_SELECTOR}) *) {
     display: none !important;
   }
   html[${X_LAYOUT_ATTR}] [${NAV_ATTR}] {
-    position: fixed !important;
-    top: 1rem;
-    left: max(.75rem, calc((100vw - 69rem) / 2));
-    width: auto !important;
-    max-width: min(13rem, calc((100vw - var(--guardrail-post-width)) / 2 - 1.5rem)) !important;
+    position: fixed;
+    display: grid;
+    justify-items: start;
+    gap: .15rem;
+    inset: 1rem auto auto max(.75rem, calc((100vw - 69rem) / 2));
+    max-width: calc((100vw - var(--guardrail-post-width)) / 2 - 1.5rem);
+    color: CanvasText;
     z-index: 5;
   }
-  html[${X_LAYOUT_ATTR}] ${NAV_CONTROL} {
+  html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}] {
     display: flex;
     align-items: center;
-    gap: .75rem;
-    width: fit-content;
-    padding: .65rem .8rem;
+    box-sizing: border-box;
+    gap: 1rem;
+    min-height: 3rem;
+    margin: 0;
+    padding: .65rem .75rem;
     border-radius: 999px;
     border: 0;
     background: transparent;
     color: inherit;
     text-decoration: none;
     font: inherit;
-    font-size: 1rem;
+    font-size: 1.25rem;
+    line-height: 1.2;
     white-space: nowrap;
     cursor: pointer;
   }
-  html[${X_LAYOUT_ATTR}] ${NAV_CONTROL} svg { flex: none; }
-  html[${X_LAYOUT_ATTR}] ${NAV_CONTROL}:hover { background: var(--guardrail-home-line); }
+  html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}] svg { flex: none; width: 1.625rem; height: 1.625rem; }
+  html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}][hidden] { display: none; }
+  html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}]:hover { background: var(--guardrail-home-line); }
   html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] { position: relative; }
   html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] form {
     position: absolute;
@@ -206,7 +191,7 @@ export const X_HOME_STYLE = `
     font: 400 .875rem/1.25 system-ui, sans-serif;
   }
   @media (max-width: 1080px) {
-    html[${X_LAYOUT_ATTR}] ${NAV_CONTROL} span { display: none; }
+    html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}] span { display: none; }
   }
   html[${X_LAYOUT_ATTR}] :is([data-testid*='grok' i][data-testid*='drawer' i], [data-testid*='chat' i][data-testid*='drawer' i],
      [data-testid*='message' i][data-testid*='drawer' i], [data-testid*='dmDrawer' i],
@@ -239,13 +224,8 @@ export const X_HOME_STYLE = `
   }
   html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] {
     box-sizing: border-box;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: .25rem;
     min-height: var(--guardrail-home-footer);
     margin: 0 !important;
-    padding: .2rem .8rem;
     border: 1px solid var(--guardrail-home-line);
     border-top: 0;
     border-radius: 0 0 1.25rem 1.25rem;
@@ -255,39 +235,11 @@ export const X_HOME_STYLE = `
     z-index: 1;
     translate: 0 var(${OFFSET_PROPERTY}, 0px);
   }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button {
-    display: inline-flex;
-    align-items: center;
-    gap: .3rem;
-    min-height: 2.15rem;
-    padding: .3rem .5rem;
-    border: 0;
-    border-radius: 999px;
-    background: transparent;
-    color: inherit;
-    font: 400 .8125rem/1.25 system-ui, sans-serif;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button:hover {
-    color: #1d9bf0;
-    background: color-mix(in srgb, currentColor 10%, transparent);
-  }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button[data-action='repost']:hover { color: #00a67b; }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button[data-action='like']:is(:hover, [data-selected]) { color: #f91880; }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button[data-action='like'][data-selected] path { fill: currentColor; }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button:disabled { cursor: default; }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button[hidden] { display: none; }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button:only-of-type { margin-inline: auto; }
-  @media (max-width: 520px) {
-    html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] button[data-action='feedback'] span { display: none; }
-  }
   @media (max-width: 860px) {
     html[${X_LAYOUT_ATTR}] [${NAV_ATTR}] {
       position: relative !important;
-      top: auto;
-      left: auto;
+      inset: auto;
+      display: flex;
       margin-inline: auto;
       max-width: var(--guardrail-post-width) !important;
     }
@@ -295,13 +247,119 @@ export const X_HOME_STYLE = `
 `;
 
 export function hasXHomeNavigationMutation(records: MutationRecord[]): boolean {
-  const navSelector = `${HEADER_SELECTOR}, [${TABS_ATTR}], ${NEW_POSTS_SELECTOR}`;
-  const bannerSelector = `[${PRIMARY_ATTR}] :is(button, [role='button']):not(:is(${X_CARD_SELECTOR}) *)`;
-  return records.some((record) =>
-    (record.target instanceof Element &&
-      Boolean(record.target.closest(`${navSelector}, ${bannerSelector}`) || record.target.querySelector(`:scope > [${TABS_ATTR}]`))) ||
-    Array.from(record.addedNodes).some((node) => node instanceof Element &&
-      (node.matches(`${navSelector}, ${bannerSelector}`) || Boolean(node.querySelector(`${navSelector}, ${bannerSelector}`)))));
+  const landmarks = `${HEADER_SELECTOR}, ${PROFILE_SELECTOR}, [${TABS_ATTR}], [role='tablist'], ${NEW_POSTS_SELECTOR}`;
+  const isChrome = (node: Element) => !node.closest(X_CARD_SELECTOR) && (
+    Boolean(node.closest(landmarks)) ||
+    Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.matches(HOME_TAB_SELECTOR))
+  );
+  return records.some((record) => {
+    const target = record.target instanceof Element ? record.target : record.target.parentElement;
+    if (target && isChrome(target)) return true;
+    return Array.from(record.addedNodes).some((node) => node instanceof Element &&
+      !node.closest(`[${NAV_ATTR}], [${ACTIONS_ATTR}]`) &&
+      (isChrome(node) || Boolean(node.querySelector(landmarks)) ||
+        Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.querySelector(HOME_TAB_SELECTOR))));
+  });
+}
+
+function syncSidebar(): void {
+  const headers = Array.from(document.querySelectorAll<HTMLElement>(HEADER_SELECTOR)).filter((header) =>
+    !header.closest(`main, [${NAV_ATTR}]`));
+  nativeProfile = document.querySelector<HTMLAnchorElement>(PROFILE_SELECTOR) ??
+    headers.flatMap((header) => Array.from(header.querySelectorAll<HTMLAnchorElement>("a[href]")))
+      .find((link) => /^(profile|perfil)$/i.test((link.getAttribute("aria-label") || link.textContent || "").trim())) ?? null;
+  const nativeShell = nativeProfile?.closest("header, [role='banner'], aside, nav, [role='navigation']");
+  nativeShell?.setAttribute(NATIVE_NAV_ATTR, "");
+
+  if (!sideNav) {
+    sideNav = document.createElement("nav");
+    sideNav.setAttribute(NAV_ATTR, "");
+    sideNav.setAttribute("aria-label", "Primary");
+    const settings = document.createElement("a");
+    settings.href = "/settings";
+    settings.setAttribute(NAV_ITEM_ATTR, "");
+    settings.setAttribute("aria-label", "Settings");
+    const label = document.createElement("span");
+    label.textContent = "Settings";
+    settings.append(makeXIcon("settings", headers[0]?.querySelector("a[href='/settings']")), label);
+    const profile = document.createElement("a");
+    profile.setAttribute("data-guardrail-profile", "");
+    profile.setAttribute(NAV_ITEM_ATTR, "");
+    profile.addEventListener("click", (event) => {
+      if (!event.isTrusted || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+          !nativeProfile?.isConnected) return;
+      event.preventDefault();
+      nativeProfile.click();
+    });
+    profile.append(makeXIcon("profile"), document.createElement("span"));
+    sideNav.append(createSearch(), settings, profile);
+    document.body.prepend(sideNav);
+  }
+  if (!sideNav.isConnected) document.body.prepend(sideNav);
+  const profile = sideNav.querySelector<HTMLAnchorElement>("[data-guardrail-profile]")!;
+  const label = nativeProfile?.getAttribute("aria-label") || nativeProfile?.textContent?.trim() || "Profile";
+  const href = nativeProfile?.origin === location.origin ? nativeProfile.href : "";
+  profile.hidden = !href;
+  if (href && profile.href !== href) profile.href = href;
+  if (profile.getAttribute("aria-label") !== label) profile.setAttribute("aria-label", label);
+  const caption = profile.querySelector("span")!;
+  if (caption.textContent !== label) caption.textContent = label;
+  const icon = makeXIcon("profile", nativeProfile);
+  const currentIcon = profile.querySelector("svg")!;
+  if (!currentIcon.isEqualNode(icon)) currentIcon.replaceWith(icon);
+}
+
+function clearTabStrip(): void {
+  if (!activeTabStrip) return;
+  activeTabStrip.removeAttribute(TABS_ATTR);
+  for (const node of activeTabStrip.querySelectorAll(`[${TAB_BRANCH_ATTR}], [${TAB_ALLOWED_ATTR}]`)) {
+    node.removeAttribute(TAB_BRANCH_ATTR);
+    node.removeAttribute(TAB_ALLOWED_ATTR);
+  }
+  activeTabStrip = null;
+  correctedTab = null;
+}
+
+function syncHomeTabs(primary: Element): void {
+  const candidates = Array.from(primary.querySelectorAll<HTMLElement>(HOME_TAB_SELECTOR))
+    .filter((tab) => !tab.closest(`${X_CARD_SELECTOR}, [${ACTIONS_ATTR}]`));
+  const forYou = candidates.find((tab) => detectHomeTab(tab) === "forYou");
+  const following = candidates.find((tab) => detectHomeTab(tab) === "following");
+  let strip = forYou && following ? forYou.parentElement : null;
+  while (strip && strip !== primary && !strip.contains(following!)) strip = strip.parentElement;
+  if (!strip || strip === primary) { clearTabStrip(); return; }
+
+  const excluded = `${X_CARD_SELECTOR}, article, [data-testid='cellInnerDiv'], ${COMPOSER_SELECTOR}`;
+  while (strip.parentElement && strip.parentElement !== primary && !strip.parentElement.querySelector(excluded)) {
+    strip = strip.parentElement;
+  }
+
+  if (strip !== activeTabStrip) clearTabStrip();
+  activeTabStrip = strip;
+  strip.setAttribute(TABS_ATTR, "");
+  const allowed = new Set([forYou!, following!]);
+  const branches = new Set<Element>();
+  for (const tab of allowed) {
+    for (let node: HTMLElement | null = tab; node && node !== strip; node = node.parentElement) {
+      branches.add(node);
+      node.setAttribute(TAB_BRANCH_ATTR, "");
+    }
+    tab.setAttribute(TAB_ALLOWED_ATTR, "");
+  }
+  for (const old of strip.querySelectorAll<HTMLElement>(`[${TAB_BRANCH_ATTR}]`)) {
+    old.toggleAttribute(TAB_BRANCH_ATTR, branches.has(old));
+    old.toggleAttribute(TAB_ALLOWED_ATTR, allowed.has(old));
+  }
+  const selected = candidates.find((tab) => strip.contains(tab) &&
+    tab.matches("[aria-selected='true'], [aria-current='page'], [data-state='active']"));
+  if (selected && !allowed.has(selected)) {
+    if (correctedTab !== selected) {
+      correctedTab = selected;
+      forYou?.click();
+    }
+  } else {
+    correctedTab = null;
+  }
 }
 
 export function applyXHomeLayout(enabled: boolean, home = false): void {
@@ -309,13 +367,16 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   if (!home || !enabled) {
     root.removeAttribute(X_HOME_ATTR);
     clearXHomeActions();
+    clearTabStrip();
   }
   if (!enabled) {
     if (!root.hasAttribute(X_LAYOUT_ATTR)) return;
     root.removeAttribute(X_LAYOUT_ATTR);
     setXUsagePanel(null);
-    document.querySelectorAll(`[${SETTINGS_ATTR}], [${SEARCH_ATTR}]`).forEach((el) => el.remove());
-    for (const attr of [TABS_ATTR, PRIMARY_ATTR, NAV_ATTR, HIDDEN_ATTR, HOME_HIDDEN_ATTR]) {
+    sideNav?.remove();
+    sideNav = null;
+    nativeProfile = null;
+    for (const attr of [PRIMARY_ATTR, NATIVE_NAV_ATTR, HOME_HIDDEN_ATTR]) {
       document.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
     }
     return;
@@ -323,77 +384,18 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
 
   const main = document.querySelector("main");
   const primary = document.querySelector("[data-testid='primaryColumn']") ?? main;
-  if (home && primary) root.setAttribute(X_HOME_ATTR, "");
   root.setAttribute(X_LAYOUT_ATTR, "");
   primary?.setAttribute(PRIMARY_ATTR, "");
   setXUsagePanel(primary);
+  if (primary || document.querySelector(PROFILE_SELECTOR)) syncSidebar();
 
-  for (const tablist of (home && primary ? primary.querySelectorAll("[role='tablist']") : [])) {
-    const tabs = Array.from(tablist.querySelectorAll<HTMLElement>("[role='tab']"));
-    const keep = (tab: HTMLElement) => detectHomeTab(tab) !== null;
-    if (!tabs.some(keep)) continue;
-    tablist.setAttribute(TABS_ATTR, "");
-    for (const tab of tabs) {
-      let slot = tab;
-      while (slot.parentElement && slot.parentElement !== tablist &&
-             slot.parentElement.querySelectorAll("[role='tab']").length === 1) {
-        slot = slot.parentElement;
-      }
-      slot.toggleAttribute(HOME_HIDDEN_ATTR, !keep(tab));
-    }
-    let strip: Element = tablist;
-    const excluded = `article, [data-testid='cellInnerDiv'], ${COMPOSER_SELECTOR}`;
-    while (strip.parentElement && strip.parentElement !== primary && !strip.parentElement.querySelector(excluded)) {
-      strip = strip.parentElement;
-    }
-    const controls = strip.querySelectorAll("button, a[href], [role='button']");
-    for (const control of controls) {
-      if (!tabs.some((tab) => tab.contains(control) || control.contains(tab))) {
-        control.setAttribute(HOME_HIDDEN_ATTR, "");
-      }
-    }
-    const selected = tabs.find((tab) => tab.getAttribute("aria-selected") === "true");
-    if (selected && !keep(selected) && !correctedTabs.has(selected)) {
-      correctedTabs.add(selected);
-      tabs.find(keep)?.click();
-    }
-  }
-  if (home && primary) {
-    for (const control of primary.querySelectorAll<HTMLElement>("button, [role='button']")) {
-      if (!control.closest(X_CARD_SELECTOR) && NEW_POSTS_LABEL.test((control.getAttribute("aria-label") || control.textContent || "").trim())) {
-        control.setAttribute(HOME_HIDDEN_ATTR, "");
-      }
-    }
-  }
-
-  const navigation = Array.from(document.querySelectorAll(HEADER_SELECTOR));
-  for (const header of navigation.filter((node) => !node.parentElement?.closest(HEADER_SELECTOR))) {
-    const controls = Array.from(header.querySelectorAll<HTMLElement>("a[href], button, [role='button']"));
-    const keep = controls.filter((control) => {
-      const label = (control.getAttribute("aria-label") || control.textContent || "").trim();
-      const id = control.getAttribute("data-testid") ?? "";
-      return id === "AppTabBar_Profile_Link" || /^(profile|perfil)$/i.test(label);
-    });
-    const profile = keep[0];
-    const nav = profile?.closest("nav") ?? header;
-    if (profile && !nav.querySelector(`[${SEARCH_ATTR}]`)) nav.append(createSearch());
-    if (profile && !nav.querySelector(`[${SETTINGS_ATTR}]`)) {
-      const link = document.createElement("a");
-      link.setAttribute(SETTINGS_ATTR, "");
-      link.href = "/settings";
-      link.title = "Settings and privacy";
-      link.setAttribute("aria-label", link.title);
-      const label = document.createElement("span");
-      label.textContent = link.title;
-      link.append(makeIcon("settings"), label);
-      nav.append(link);
-    }
-    header.toggleAttribute(HIDDEN_ATTR, keep.length === 0);
-    header.toggleAttribute(NAV_ATTR, keep.length > 0);
-    for (const control of controls) {
-      control.toggleAttribute(HIDDEN_ATTR, !control.matches(NAV_CONTROL) &&
-        !keep.some((item) => item.contains(control) || control.contains(item)));
-    }
+  if (!home || !primary) return;
+  root.setAttribute(X_HOME_ATTR, "");
+  syncHomeTabs(primary);
+  for (const control of primary.querySelectorAll<HTMLElement>("button, [role='button']")) {
+    if (control.closest(X_CARD_SELECTOR)) continue;
+    const label = (control.getAttribute("aria-label") || control.textContent || "").trim();
+    control.toggleAttribute(HOME_HIDDEN_ATTR, NEW_POSTS_LABEL.test(label));
   }
 }
 
@@ -466,30 +468,11 @@ function getHomeChrome(primary: HTMLElement | null): HTMLElement[] {
   return [...tabs, ...controls];
 }
 
-function getNativeControl(card: HTMLElement | null, action: keyof typeof NATIVE_CONTROLS): HTMLElement | undefined {
-  return Array.from(card?.querySelectorAll<HTMLElement>(NATIVE_CONTROLS[action]) ?? [])
-    .find((control) => control.closest(X_CARD_SELECTOR) === card);
-}
-
-function syncNativeMetrics(card: HTMLElement | null, footer: HTMLElement): void {
-  for (const action of ["repost", "like", "views"] as const) {
-    const button = footer.querySelector<HTMLButtonElement>(`[data-action='${action}']`)!;
-    const source = getNativeControl(card, action);
-    button.hidden = !source && action !== "like";
-    button.disabled = !source && action !== "like";
-    const metric = (source?.textContent ?? "").match(/\p{N}+(?:[\s.,]*\p{N}+)*(?:\s?\p{L}+(?=\s|$))?/u)?.[0] ?? "";
-    const label = button.querySelector("span")!;
-    if (label.textContent !== metric) label.textContent = metric;
-    const selected = source?.getAttribute("aria-pressed") === "true" || source?.getAttribute("data-testid") === "unlike";
-    button.toggleAttribute("data-selected", selected);
-    if (metric) button.setAttribute("aria-description", metric);
-    else button.removeAttribute("aria-description");
-  }
-}
-
 export function clearXHomeActions(): void {
   if (!homeActions) return;
   clearPreviousCardStyle();
+  postMenu?.dispose();
+  postMenu = null;
   homeCard = null;
   homeRow = null;
   homeActions?.remove();
@@ -504,43 +487,23 @@ export function clearXHomeActions(): void {
 export function syncXHomeActions(
   card: HTMLElement | null,
   onDecision: (decision: PostDecision) => void,
-  onNext: () => void
+  onNext: () => void,
+  onStatus: (message: string) => void
 ): void {
   if (!homeActions && !card) return;
 
   if (!homeActions) {
-    homeActions = document.createElement("div");
-    homeActions.setAttribute(ACTIONS_ATTR, "");
-    homeActions.setAttribute("role", "group");
-    homeActions.setAttribute("aria-label", "Post actions");
-    const actions: { icon: ActionIcon; label: string; text?: string; run: () => void }[] = [
-      { icon: "repost", label: "Repost", run: () => getNativeControl(homeCard, "repost")?.click() },
-      { icon: "like", label: "Like", run: () => onDecision("like") },
-      { icon: "views", label: "Views", run: () => getNativeControl(homeCard, "views")?.click() },
-      { icon: "feedback", label: "Not interested", text: "Not interested", run: () => onDecision("notInterested") },
-      { icon: "next", label: "Next", text: "Next", run: onNext }
-    ];
-    for (const { icon, label, text, run } of actions) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.title = label;
-      button.setAttribute("aria-label", label);
-      button.dataset.action = icon;
-      const caption = document.createElement("span");
-      caption.textContent = text ?? "";
-      button.append(makeIcon(icon), caption);
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        if (event.isTrusted) run();
-      });
-      homeActions.append(button);
-    }
+    homeActions = createXPostControls(() => homeCard, (decision) => {
+      if (decision === "notInterested") postMenu?.close();
+      onDecision(decision);
+    }, onNext);
+  }
+  if (homeCard !== card) {
+    postMenu?.dispose();
+    postMenu = card ? installXPostMenu(() => homeCard, onStatus) : null;
   }
   document.documentElement.setAttribute(ACTIVE_ATTR, "");
-  syncNativeMetrics(card, homeActions);
-  for (const button of homeActions.querySelectorAll<HTMLButtonElement>("[data-action='like'], [data-action='feedback']")) {
-    button.hidden = !card;
-  }
+  syncXPostControls(card, homeActions);
   const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
   const chrome = getHomeChrome(primary);
   const row = getNativeRow(card);

@@ -3,7 +3,7 @@ export const X_FRAME_CARD_SELECTOR = ":is([role='article'], [role='link'])[data-
 const X_LEGACY_CARD_SELECTOR = "article[data-testid='tweet'], article[role='article']";
 export const X_CARD_SELECTOR = `${X_FRAME_CARD_SELECTOR}, ${X_LEGACY_CARD_SELECTOR}`;
 export const X_QUOTE_SELECTOR = "[data-testid='quoteTweet'], [data-slot='embedded-tweet-frame']";
-export const X_FEED_MUTATION_ATTRIBUTES = ["aria-selected", "href", "data-href", "datetime", "data-testid", "aria-label"];
+export const X_FEED_MUTATION_ATTRIBUTES = ["aria-selected", "aria-pressed", "aria-current", "data-state", "role", "href", "data-href", "datetime", "data-testid", "aria-label"];
 const FEED_STRUCTURE_SELECTOR = `${X_CARD_SELECTOR}, [data-testid='cellInnerDiv'], [data-testid='placementTracking'], [data-testid='primaryColumn'], main, [role='tab']`;
 const POST_CONTENT_SELECTOR = "[data-testid='tweetText'], [data-testid='User-Name'], [data-testid='quoteTweet']";
 const AD_LABEL_PATTERN = /^(Ad|Promoted|Sponsored)$/i;

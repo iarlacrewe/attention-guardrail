@@ -27,7 +27,19 @@
   [role="group"] { margin-top: 1.5rem; }
   [data-testid="tweetText"] { margin-top: 2rem; }
   aside { position: fixed; inset: 80px 20px auto auto; }
-  [role="menu"] { position: fixed; top: 120px; right: 100px; z-index: 2; }
+  [role="menu"] {
+    position: fixed;
+    z-index: 10;
+    min-width: 10rem;
+    padding: .25rem;
+    border: 1px solid #8885;
+    border-radius: .75rem;
+    background: Canvas;
+    color: CanvasText;
+    box-shadow: 0 4px 16px #0003;
+  }
+  [role="menuitem"] { display: flex; align-items: center; width: 100%; padding: .65rem 1rem; color: inherit; background: transparent; border: 0; font: inherit; text-align: start; }
+  [data-testid="caret"], [data-slot="post-menu-trigger"] { position: absolute; inset: 1rem 1rem auto auto; border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 700; }
   #new-posts { position: absolute; inset: 136px auto auto 40%; z-index: 4; }
   :root.dark { color-scheme: dark; }
   .dark article { background: #000; }
@@ -61,7 +73,8 @@
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
-  const tablist = document.querySelector('[role="tablist"]');
+  let tablist = document.querySelector('[role="tablist"]');
+  if (query.has('spanish')) document.documentElement.lang = 'es';
   if (query.has('virtual')) main.classList.add('virtual');
   if (query.has('dark')) document.documentElement.classList.add('dark');
   function renderRoute() {
@@ -72,9 +85,11 @@
     results.textContent = `Search results for ${new URLSearchParams(location.search).get('q') ?? ''}`;
     document.title = home ? 'X Home fixture' : (results.hidden ? 'Profile fixture' : 'Search fixture');
   }
-  document.querySelector('[data-testid="AppTabBar_Profile_Link"]').addEventListener('click', (event) => {
+  document.addEventListener('click', (event) => {
+    const profile = event.target.closest('a[href="/founder"]');
+    if (!profile || profile.closest('main, [data-focusdeck-home-nav]')) return;
     event.preventDefault();
-    history.pushState(null, '', event.currentTarget.href);
+    history.pushState(null, '', profile.href);
     renderRoute();
   });
   window.addEventListener('popstate', renderRoute);
@@ -87,9 +102,9 @@
     document.querySelector('[data-testid="tweetButtonInline"]').textContent = 'Postear';
     document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
   }
-  tablist.addEventListener('click', (event) => {
-    if (!event.target.matches('[role="tab"]')) return;
-    for (const tab of tablist.querySelectorAll('[role="tab"]')) {
+  document.addEventListener('click', (event) => {
+    if (!tablist.contains(event.target) || !event.target.matches('[role="tab"], [data-slot="xds-tabs-trigger"]')) return;
+    for (const tab of tablist.querySelectorAll('[role="tab"], [data-slot="xds-tabs-trigger"]')) {
       tab.setAttribute('aria-selected', String(tab === event.target));
     }
     if (query.has('switchFeed')) {
@@ -103,11 +118,66 @@
   const record = (event) => { audit.push(event); sessionStorage.setItem('audit', JSON.stringify(audit)); };
   const frame = query.has('frame');
 
+  const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${path}"></path></svg>`;
+  const repostIcon = 'M2 7l4-4 4 4M6 3v14a2 2 0 0 0 2 2h4m10-2-4 4-4-4m4 4V7a2 2 0 0 0-2-2h-4';
+  const shareIcon = 'M4 16v5h16v-5M12 16V3L6 9m6-6 6 6';
+  const bookmarkIcon = 'M5 2h14v19l-7-5-7 5z';
+  function menuButton(menu, text, callback) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('role', 'menuitem');
+    button.textContent = text;
+    button.onclick = callback;
+    menu.append(button);
+  }
+  function openMenu(id, label) {
+    const old = document.querySelector('[role="menu"]');
+    const wasOpen = old?.id === label + '-' + id;
+    old?.remove();
+    if (wasOpen) return null;
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    menu.id = label + '-' + id;
+    const bounds = document.getElementById('post-' + id).getBoundingClientRect();
+    menu.style.left = `${bounds.right - 184}px`;
+    menu.style.top = `${bounds.top + 30}px`;
+    document.body.append(menu);
+    return menu;
+  }
+
+  window.remountNavigation = () => {
+    const previous = document.querySelector('#native-sidebar, header[role="banner"]');
+    const sidebar = document.createElement('div');
+    sidebar.id = 'native-sidebar';
+    sidebar.setAttribute('role', 'banner');
+    sidebar.innerHTML = `
+      <nav aria-label="Principal">
+        <a href="/founder" data-slot="profile-link">${icon('M4 6h16v12H4z')}<span>Perfil</span></a>
+        <a href="/notifications">Notifications</a>
+      </nav>
+      <a id="native-compose-copy" href="/compose/post"><span>Post</span></a>
+      <button data-testid="SideNav_AccountSwitcher_Button">Account</button>`;
+    previous.replaceWith(sidebar);
+
+    const header = document.getElementById('feed-header');
+    header.innerHTML = `<div id="feed-switcher">
+      <div id="replacement-tabs">
+        <button data-slot="xds-tabs-trigger" aria-selected="false">Para ti</button>
+        <button data-slot="xds-tabs-trigger" aria-selected="false">Siguiendo</button>
+        <button data-slot="xds-tabs-trigger" aria-selected="true">College Football</button>
+      </div>
+      <button id="add-feed">+</button>
+    </div>`;
+    tablist = document.getElementById('replacement-tabs');
+    renderRoute();
+  };
+
   function insertPost(id) {
     const card = document.createElement('article');
     card.id = `post-${id}`;
     if (frame) {
-      card.setAttribute('role', 'article');
+      card.setAttribute('role', 'link');
+      card.setAttribute('data-href', `/founder/status/${id}`);
     } else {
       card.dataset.testid = 'tweet';
     }
@@ -117,19 +187,42 @@
       <a href="/founder/status/${id}"><time datetime="2026-12-14T12:00:00Z">Today</time></a>
       <div data-testid="tweetText">Post ${id}</div>
       ${id === 101 && query.has('tall') ? '<div class="large-media" aria-label="Tall post media"></div>' : ''}
-      <button type="button" ${frame ? 'aria-haspopup="menu"' : 'data-testid="caret"'}>More</button>
-      <div role="group" aria-label="Native engagement">
+      <button type="button" aria-label="More" ${frame ? 'aria-haspopup="menu" data-slot="post-menu-trigger"' : 'data-testid="caret"'}>⋯</button>
+      <div role="group" class="native-engagement" aria-label="${query.has('aggregateViews') ? '24 Likes. 12.345 Visualizaciones' : 'Native engagement'}">
         <button type="button" data-testid="reply">Reply</button>
-        <button type="button" data-testid="retweet" aria-label="Repost">12</button><div ${frame ? 'data-engagement-action="like"' : ''}>
+        <button type="button" ${frame ? 'data-engagement-action="retweet"' : 'data-testid="retweet"'} aria-label="Repost">${icon(repostIcon)}12</button><div ${frame ? 'data-engagement-action="like"' : ''}>
         ${query.has('missingLike') && id === 101 ? '' : `<button type="button" ${frame ? '' : `data-testid="${liked ? 'unlike' : 'like'}"`}
           aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}">24</button>`}
-      </div><a href="/founder/status/${id}/analytics" aria-label="Views">340</a></div>`;
-    card.querySelector('[data-testid="retweet"]').addEventListener('click', () => record(`repost-menu:${id}`));
-    card.querySelector('a[aria-label="Views"]').addEventListener('click', (event) => {
+      </div>
+      ${query.has('aggregateViews') || query.has('missingViews') ? '' : `<a href="/founder/status/${id}/analytics" aria-label="Views">340</a>`}
+      <button type="button" data-testid="bookmark" aria-label="Bookmark" aria-pressed="false">${icon(bookmarkIcon)}16</button>
+      <button type="button" data-testid="share" aria-label="Share" aria-haspopup="menu">${icon(shareIcon)}</button>
+      </div>`;
+    card.querySelector('button[aria-label="Repost"]').addEventListener('click', () => {
+      record(`repost-menu:${id}`);
+      if (query.has('menus')) {
+        const menu = openMenu(id, 'repost');
+        if (menu) menuButton(menu, 'Repost this post', () => menu.remove());
+      }
+    });
+    card.querySelector('[data-testid="share"]').addEventListener('click', () => {
+      record(`share-menu:${id}`);
+      const menu = openMenu(id, 'share');
+      if (menu) menuButton(menu, 'Copy link to post', () => menu.remove());
+    });
+    card.querySelector('button[aria-label="Bookmark"]').addEventListener('click', ({ currentTarget }) => {
+      const saved = currentTarget.getAttribute('aria-pressed') === 'true';
+      record(`${saved ? 'unbookmark' : 'bookmark'}:${id}`);
+      currentTarget.setAttribute('aria-pressed', String(!saved));
+      currentTarget.setAttribute('aria-label', saved ? 'Bookmark' : 'Remove bookmark');
+      currentTarget.dataset.testid = saved ? 'bookmark' : 'removeBookmark';
+      currentTarget.lastChild.textContent = saved ? '16' : '17';
+    });
+    card.querySelector('a[aria-label="Views"]')?.addEventListener('click', (event) => {
       event.preventDefault();
       record(`views:${id}`);
     });
-    card.querySelector('[role="group"] button[aria-pressed]')?.addEventListener('click', ({ currentTarget }) => {
+    card.querySelector('button[aria-label="Like"], button[aria-label="Unlike"]')?.addEventListener('click', ({ currentTarget }) => {
       const isLiked = currentTarget.getAttribute('aria-pressed') === 'true';
       record(`${isLiked ? 'unlike' : 'like'}:${id}`);
       if (query.has('unconfirmedLike')) return;
@@ -160,20 +253,15 @@
       });
       card.append(video, play);
     }
-    card.querySelector('button').addEventListener('click', () => {
-      document.querySelector('[role="menu"]')?.remove();
-      const menu = document.createElement('div');
-      menu.setAttribute('role', 'menu');
-      const action = document.createElement('button');
-      action.setAttribute('role', 'menuitem');
-      action.textContent = query.has('missingFeedback') ? 'Mute user' : query.has('spanish') ? 'No me interesa' : 'Not interested in this post';
-      action.onclick = () => {
+    card.querySelector('button[aria-haspopup="menu"]:not([data-testid="share"]), button[data-testid="caret"]').addEventListener('click', () => {
+      const menu = openMenu(id, 'post-menu');
+      if (!menu) return;
+      if (query.has('menus')) menuButton(menu, 'Mute user', () => record(`mute:${id}`));
+      menuButton(menu, query.has('missingFeedback') ? 'Mute user' : query.has('spanish') ? 'No me interesa este post' : 'Not interested in this post', () => {
         record(`${query.has('missingFeedback') ? 'mute' : 'not-interested'}:${id}`);
         menu.remove();
-        (card.closest('[data-testid="cellInnerDiv"]') ?? card).remove();
-      };
-      menu.append(action);
-      document.body.append(menu);
+        if (!query.has('missingFeedback')) (card.closest('[data-testid="cellInnerDiv"]') ?? card).remove();
+      });
     });
     if (query.has('virtual')) {
       const row = document.createElement('div');
