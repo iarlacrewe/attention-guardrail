@@ -797,7 +797,7 @@ function parseQuotedMeta(root: HTMLElement): QuotedPostMeta | null {
 }
 
 export function isXFeedbackMenuItem(item: HTMLElement): boolean {
-  return /^(?:not interested\b|show fewer\b|this post isn['’]t relevant\b|no me interesa\b)/i.test(item.textContent?.trim() ?? "");
+  return /^(?:(?:i['’]m\s+)?not interested\b|show fewer\b|this post isn['’]t relevant\b|no me interesa\b)/i.test(item.textContent?.trim() ?? "");
 }
 
 function findFeedbackItems(): HTMLElement[] {
@@ -840,10 +840,10 @@ export function findPostMenuButton(root: HTMLElement): HTMLElement | null {
   }
 
   // Repost and Share open menus too, but they sit in the action row; the post menu is in the header.
-  const headerMenu = getScopedElements<HTMLElement>(root, "button[aria-haspopup='menu']", root)
-    .find((button) => !isInsideSecondary(root, button) && !button.closest("[role='group'], [data-engagement-action]"));
-  return headerMenu ?? getScopedElements<HTMLElement>(root, "button[aria-label*='More'], button[aria-label*='Más']", root)
-    .find((button) => !isInsideSecondary(root, button)) ?? null;
+  const header = (button: HTMLElement) => !isInsideSecondary(root, button) &&
+    !button.closest("[role='group'], [data-engagement-action]");
+  return getScopedElements<HTMLElement>(root, "button[aria-label*='More' i], button[aria-label*='Más' i]", root).find(header) ??
+    getScopedElements<HTMLElement>(root, "button[aria-haspopup='menu']", root).find(header) ?? null;
 }
 
 function isExternalCandidate(url: string): boolean {

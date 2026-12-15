@@ -48,7 +48,7 @@ export function makeXIcon(name: Icon, source?: Element | null): SVGSVGElement {
     for (const shape of shapes) {
       const glyph = document.createElementNS(svgNamespace, shape.localName);
       for (const attr of glyphAttributes) {
-        const value = shape.getAttribute(attr);
+        const value = shape.getAttribute(attr) ?? (attr.startsWith("stroke-") ? native.getAttribute(attr) : null);
         if (value !== null) glyph.setAttribute(attr, value);
       }
       const fill = shape.getAttribute("fill") ?? native.getAttribute("fill");
@@ -128,6 +128,8 @@ function updateMetadata(card: HTMLElement | null, footer: HTMLElement): void {
   if (nativeHref || permalink) link.href = nativeHref || permalink!;
   else link.removeAttribute("href");
   link.hidden = !count && !permalink;
+  section.querySelector<HTMLElement>("[aria-hidden]")!.hidden = timeNode.hidden || link.hidden;
+  section.hidden = timeNode.hidden && link.hidden;
   updateText(value, count);
   const viewsLabel = document.documentElement.lang.startsWith("es") ? "Visualizaciones" : "Views";
   updateText(caption, count ? ` ${viewsLabel}` : viewsLabel);
@@ -143,12 +145,16 @@ export function createXPostControls(
   footer.setAttribute(ACTIONS_ATTR, "");
   const metadata = document.createElement("div");
   metadata.setAttribute(METADATA_ATTR, "");
+  const separator = document.createElement("span");
+  separator.setAttribute("aria-hidden", "true");
+  separator.textContent = "·";
   const views = document.createElement("a");
   views.append(document.createElement("strong"), document.createElement("span"));
-  metadata.append(document.createElement("time"), views);
+  metadata.append(document.createElement("time"), separator, views);
   views.addEventListener("click", (event) => {
     const native = nativeControl(card(), "views");
-    if (!event.isTrusted || event.metaKey || event.ctrlKey || !(native instanceof HTMLAnchorElement)) return;
+    if (!event.isTrusted || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey ||
+        !(native instanceof HTMLAnchorElement)) return;
     event.preventDefault();
     native.click();
   });
@@ -272,10 +278,12 @@ export function installXPostMenu(
         const native = nativeControl(card, "share");
         if (native) {
           window.requestAnimationFrame(() => { if (isCurrent() && native.isConnected) native.click(); });
-        } else if (permalink) {
+        } else if (permalink && navigator.clipboard) {
           void navigator.clipboard.writeText(permalink)
             .then(() => onStatus("Post link copied."))
             .catch(() => onStatus("Couldn’t copy the post link."));
+        } else {
+          onStatus("This post can’t be shared here.");
         }
       });
       first.parentElement.insertBefore(shareItem, first);
@@ -315,12 +323,12 @@ export const X_POST_CONTROLS_STYLE = `
   [${METADATA_ATTR}] a { color: inherit; text-decoration: none; }
   [${METADATA_ATTR}] a:hover { text-decoration: underline; }
   [${METADATA_ATTR}] strong:not(:empty) { color: CanvasText; font-weight: 650; }
-  [${METADATA_ATTR}] time:not([hidden]) + a:not([hidden])::before { content: "· "; }
   [${ACTION_ROW_ATTR}] {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     min-height: var(--guardrail-home-footer);
     align-items: center;
+    margin: 0;
     padding-inline: .56rem;
   }
   [${METADATA_ATTR}]:not([hidden]) + [${ACTION_ROW_ATTR}] { border-top: 1px solid var(--guardrail-home-line); }

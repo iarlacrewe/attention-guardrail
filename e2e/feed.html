@@ -106,9 +106,9 @@
   const record = (event) => { audit.push(event); sessionStorage.setItem('audit', JSON.stringify(audit)); };
   const frame = query.has('frame');
 
-  const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"></path></svg>`;
-  const repostIcon = 'M2 7 7 2l5 5H8v9h5v2H6V7z';
-  const shareIcon = 'M4 17h2v3h12v-3h2v5H4zM11 4h2v12h-2z';
+  const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${path}"></path></svg>`;
+  const repostIcon = 'M2 7l4-4 4 4M6 3v14a2 2 0 0 0 2 2h4m10-2-4 4-4-4m4 4V7a2 2 0 0 0-2-2h-4';
+  const shareIcon = 'M4 16v5h16v-5M12 16V3L6 9m6-6 6 6';
   const bookmarkIcon = 'M5 2h14v19l-7-5-7 5z';
   function menuButton(menu, text, callback) {
     const button = document.createElement('button');

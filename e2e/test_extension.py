@@ -307,6 +307,7 @@ class ExtensionTest(unittest.TestCase):
             "d", card.locator("[data-testid='share'] path").get_attribute("d"))
         expect(menu.get_by_role("menuitem", name="No me interesa este post")).to_have_count(0)
         expect(menu.get_by_role("menuitem", name="Mute user")).to_be_visible()
+        self.capture_home("x-home-post-menu")
         share.click()
         expect(menu.get_by_role("menuitem", name="Copy link to post")).to_be_visible()
         self.focused(101)
