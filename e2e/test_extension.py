@@ -49,7 +49,8 @@ class ExtensionTest(unittest.TestCase):
             args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}"],
         )
         self.addCleanup(self.context.close)
-        self.context.route("**/*", self._route_fixture)
+        # Intercept network traffic without blocking the extension's own assets.
+        self.context.route(re.compile(r"^https?://"), self._route_fixture)
         worker = (self.context.service_workers or [self.context.wait_for_event("serviceworker")])[0]
         self.worker = worker
         self.extension_url = worker.url.rsplit("/", 1)[0]
