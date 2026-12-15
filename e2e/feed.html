@@ -10,10 +10,15 @@
   [role="tab"] { flex: 1; min-height: 2.75rem; border: 0; background: transparent; }
   [role="tab"][aria-selected="true"] { font-weight: bold; border-bottom: 2px solid #5363e6; }
   nav a { display: block; margin: .5rem; color: #2133af; }
+  [data-testid="SideNav_NewTweet_Button"] { min-width: 250px; border-radius: 32px; background: black; color: white; }
+  #feed-switcher { display: flex; }
+  #feed-switcher [role="tablist"] { flex: 1; }
+  #drawers { position: fixed; bottom: 12px; right: 12px; display: grid; gap: 8px; }
+  #drawers button { width: 54px; height: 54px; }
+  .large-media { height: 950px; background: #c6d3ef; }
   article { box-sizing: border-box; min-height: 255px; padding: 1.25rem; border: 1px solid gray; background: white; }
   [role="group"] { margin-top: 1.5rem; }
   [data-testid="tweetText"] { margin-top: 2rem; }
-  .tall { min-height: 1140px; display: flex; flex-direction: column; justify-content: space-between; }
   aside { position: fixed; inset: 80px 20px auto auto; }
   [role="menu"] { position: fixed; top: 120px; right: 100px; z-index: 2; }
 </style>
@@ -25,18 +30,28 @@
   <a href="/compose/post" data-testid="SideNav_NewTweet_Button">Post</a>
 </nav></header>
 <aside data-testid="sidebarColumn">Trending politics</aside>
+<div id="drawers">
+  <div data-testid="GrokDrawer"><button aria-label="Grok">Grok</button></div>
+  <div data-testid="DMDrawer"><button aria-label="Mensajes">Messages</button></div>
+</div>
 <main><section data-testid="primaryColumn">
-  <div role="tablist" aria-label="Home timelines">
+  <nav id="feed-switcher" aria-label="Feed navigation"><div role="tablist" aria-label="Home timelines">
     <button type="button" role="tab" aria-selected="true">For you</button>
     <button type="button" role="tab" aria-selected="false">Following</button>
     <button type="button" role="tab" aria-selected="false">College Football</button>
-  </div>
+  </div><button id="add-feed" type="button">+</button></nav>
   <section id="feed" aria-label="Timeline: For you"></section>
 </section></main>
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
   const tablist = document.querySelector('[role="tablist"]');
+  if (query.has('spanish')) {
+    tablist.children[0].textContent = 'Para ti';
+    tablist.children[1].textContent = 'Siguiendo';
+    document.querySelector('[data-testid="AppTabBar_Profile_Link"]').textContent = 'Perfil';
+    document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
+  }
   tablist.addEventListener('click', (event) => {
     if (!event.target.matches('[role="tab"]')) return;
     for (const tab of tablist.querySelectorAll('[role="tab"]')) {
@@ -44,7 +59,7 @@
     }
     if (query.has('switchFeed')) {
       main.replaceChildren();
-      const first = event.target.textContent === 'Following' ? 201 : 101;
+      const first = event.target === tablist.children[1] ? 201 : 101;
       for (let i = 0; i < 14; i++) insertPost(first + i);
       window.scrollTo(0, 0);
     }
@@ -56,7 +71,6 @@
   function insertPost(id) {
     const card = document.createElement('article');
     card.id = `post-${id}`;
-    if (id === 101 && query.has('tall')) card.className = 'tall';
     if (frame) {
       card.setAttribute('role', 'article');
     } else {
@@ -67,12 +81,15 @@
       <div data-testid="User-Name"><a href="/founder">Founder</a></div>
       <a href="/founder/status/${id}"><time datetime="2026-12-14T12:00:00Z">Today</time></a>
       <div data-testid="tweetText">Post ${id}</div>
+      ${id === 101 && query.has('tall') ? '<div class="large-media" aria-label="Tall post media"></div>' : ''}
       <button type="button" ${frame ? 'aria-haspopup="menu"' : 'data-testid="caret"'}>More</button>
-      <div role="group"><div ${frame ? 'data-engagement-action="like"' : ''}>
+      <div role="group" aria-label="Native engagement">
+        <button type="button" data-testid="reply">Reply</button>
+        <button type="button" data-testid="retweet">Repost</button><div ${frame ? 'data-engagement-action="like"' : ''}>
         ${query.has('missingLike') && id === 101 ? '' : `<button type="button" ${frame ? '' : `data-testid="${liked ? 'unlike' : 'like'}"`}
           aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}">Like</button>`}
       </div></div>`;
-    card.querySelector('[role="group"] button')?.addEventListener('click', ({ currentTarget }) => {
+    card.querySelector('[role="group"] button[aria-pressed]')?.addEventListener('click', ({ currentTarget }) => {
       const isLiked = currentTarget.getAttribute('aria-pressed') === 'true';
       record(`${isLiked ? 'unlike' : 'like'}:${id}`);
       if (query.has('unconfirmedLike')) return;
@@ -86,7 +103,7 @@
       menu.setAttribute('role', 'menu');
       const action = document.createElement('button');
       action.setAttribute('role', 'menuitem');
-      action.textContent = query.has('missingFeedback') ? 'Mute user' : 'Not interested in this post';
+      action.textContent = query.has('missingFeedback') ? 'Mute user' : query.has('spanish') ? 'No me interesa' : 'Not interested in this post';
       action.onclick = () => {
         record(`${query.has('missingFeedback') ? 'mute' : 'not-interested'}:${id}`);
         menu.remove();

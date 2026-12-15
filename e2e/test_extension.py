@@ -29,7 +29,7 @@ class ExtensionTest(unittest.TestCase):
         if FIREFOX_FIXTURE:
             browser = self.playwright.firefox.launch()
             self.addCleanup(browser.close)
-            self.context = browser.new_context(viewport={"width": 1200, "height": 820})
+            self.context = browser.new_context(viewport={"width": 1280, "height": 800})
             self.context.add_init_script(path=Path(__file__).with_name("extension-api-fixture.js"))
             self.extension_url = "https://x.com/__extension__"
             self.context.route("**/*", self._route_firefox_fixture)
@@ -44,7 +44,7 @@ class ExtensionTest(unittest.TestCase):
             channel="chromium",
             executable_path=os.environ.get("CHROME_EXECUTABLE") or None,
             headless=True,
-            viewport={"width": 1200, "height": 820},
+            viewport={"width": 1280, "height": 800},
             ignore_default_args=["--disable-extensions"],
             args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}"],
         )
@@ -125,8 +125,42 @@ class ExtensionTest(unittest.TestCase):
         tab.close()
         self.page.bring_to_front()
 
+    def action(self, label):
+        self.page.get_by_role("group", name="Post actions", exact=True).get_by_role(
+            "button", name=label, exact=True
+        ).click()
+
     def like(self, id):
-        self.page.locator(f"#post-{id}").get_by_role("button", name="Like", exact=True).click()
+        self.focused(id)
+        self.action("Like")
+
+    def capture_home(self, name):
+        destination = os.environ.get("FEED_SCREENSHOT_DIR")
+        if destination:
+            directory = Path(destination)
+            directory.mkdir(parents=True, exist_ok=True)
+            self.page.screenshot(path=directory / f"{name}.png", animations="disabled")
+
+    def assert_home_geometry(self, post):
+        footer = self.page.get_by_role("group", name="Post actions", exact=True)
+        expect(footer).to_be_in_viewport(ratio=1)
+        expect(self.page.locator("#drawers button").first).to_be_hidden()
+        expect(self.page.locator("#drawers button").last).to_be_hidden()
+        expect(self.page.locator("#add-feed")).to_be_hidden()
+        expect(post.locator("[aria-label='Native engagement']")).to_be_hidden()
+        expect(footer.get_by_role("button")).to_have_text(["Like", "Not interested", "Next"])
+        card_box, footer_box = post.bounding_box(), footer.bounding_box()
+        compose_box = self.page.locator("[data-testid='SideNav_NewTweet_Button']").bounding_box()
+        self.assertAlmostEqual(card_box["y"] + card_box["height"], footer_box["y"], delta=2)
+        self.assertAlmostEqual(card_box["x"], footer_box["x"], delta=2)
+        self.assertAlmostEqual(card_box["width"], footer_box["width"], delta=2)
+        overlaps = (
+            compose_box["x"] < card_box["x"] + card_box["width"]
+            and compose_box["x"] + compose_box["width"] > card_box["x"]
+            and compose_box["y"] < card_box["y"] + card_box["height"]
+            and compose_box["y"] + compose_box["height"] > card_box["y"]
+        )
+        self.assertFalse(overlaps, "The native composer overlaps the focused post")
 
     def test_settings_graphs_group_recorded_local_hours_and_clear_with_history(self):
         settings_url = f"{self.extension_url}/settings/settings.html"
@@ -170,90 +204,92 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("#activityStatus")).to_have_text("Activity history cleared.")
 
     def test_home_only_shows_curated_navigation_and_centres_the_post(self):
-        self.start()
+        self.start("?spanish")
         primary = self.page.get_by_role("navigation", name="Primary")
-        expect(primary.get_by_role("link", name="Profile")).to_be_visible()
-        expect(primary.get_by_role("link", name="Post")).to_be_visible()
+        expect(primary.get_by_role("link", name="Perfil")).to_be_visible()
+        expect(primary.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_visible()
+        self.capture_home("x-home-spanish-desktop")
+        self.assert_home_geometry(self.page.locator("#post-101"))
         expect(primary.get_by_role("link", name="Notifications")).to_have_count(0)
         expect(primary.get_by_role("link", name="Chats")).to_have_count(0)
         expect(self.page.locator("aside[data-testid]")).to_be_hidden()
         tabs = self.page.get_by_role("tablist")
-        expect(tabs.get_by_role("tab")).to_have_text(["For you", "Following"])
+        expect(tabs.get_by_role("tab")).to_have_text(["Para ti", "Siguiendo"])
         self.page.evaluate("""document.querySelector('[role="tablist"]').insertAdjacentHTML(
             'beforeend', '<button type="button" role="tab">Another feed</button>')""")
-        expect(tabs.get_by_role("tab")).to_have_text(["For you", "Following"])
-        tabs.get_by_role("tab", name="Following").click()
-        expect(tabs.get_by_role("tab", name="Following")).to_have_attribute("aria-selected", "true")
+        expect(tabs.get_by_role("tab")).to_have_text(["Para ti", "Siguiendo"])
+        tabs.get_by_role("tab", name="Siguiendo").click()
+        expect(tabs.get_by_role("tab", name="Siguiendo")).to_have_attribute("aria-selected", "true")
         self.focused(101)
         self.assertTrue(self.page.locator("#post-101").evaluate(
             "node => Math.abs(node.getBoundingClientRect().x + node.offsetWidth / 2 - window.innerWidth / 2) <= 2"
         ))
         expect(self.overlay.get_by_role("button", name="Open", exact=True)).to_have_count(0)
         expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
-        if os.environ.get("FEED_SCREENSHOT"):
-            self.page.screenshot(path=os.environ["FEED_SCREENSHOT"], animations="disabled")
 
     def test_following_switch_recovers_when_its_native_cards_replace_the_feed(self):
         self.start("?switchFeed")
-        self.page.keyboard.press("ArrowDown")
+        self.action("Next")
         self.focused(102)
         self.page.get_by_role("tab", name="Following").click()
         self.focused(201)
-        self.page.keyboard.press("ArrowDown")
+        self.action("Next")
         self.focused(202)
         self.assertEqual(self.audit(), [])
 
-    def test_neutral_navigation_does_not_send_feedback(self):
+    def test_next_skips_without_sending_feedback(self):
         self.start()
-        self.page.keyboard.press("ArrowDown")
+        self.action("Next")
         self.focused(102)
-        self.page.keyboard.press("ArrowUp")
-        self.focused(101)
-        self.page.mouse.wheel(-140, 0)
-        self.page.keyboard.press("ArrowRight")
-        self.focused(101)
+        self.action("Next")
+        self.focused(103)
         self.assertEqual(self.audit(), [])
 
-    def test_native_like_and_explicit_feedback_advance_once(self):
-        self.start("?frame")
+    def test_native_like_and_localised_feedback_advance_once(self):
+        self.start("?frame&spanish")
         self.like(101)
         self.focused(102)
-        self.overlay.get_by_role("button", name="Not interested", exact=True).click()
+        self.action("Not interested")
         self.focused(103)
         expect(self.page.locator("#post-102")).to_have_count(0)
         self.assertEqual(self.audit(), ["like:101", "not-interested:102"])
 
-    def test_wheel_momentum_only_advances_once_per_gesture(self):
+    def test_wheel_and_keys_do_not_advance_the_feed(self):
         self.start()
-        self.page.mouse.wheel(0, 140)
-        self.page.mouse.wheel(0, 135)
-        self.focused(102)
-        self.page.wait_for_timeout(280)
-        self.page.mouse.wheel(0, 140)
-        self.focused(103)
-        self.page.wait_for_timeout(280)
-        self.page.mouse.wheel(0, -140)
-        self.focused(102)
+        scroll_before = self.page.evaluate("window.scrollY")
+        self.page.mouse.move(850, 450)
+        for delta_x, delta_y in [(0, 400), (0, 140), (250, 0), (0, -500)]:
+            self.page.mouse.wheel(delta_x, delta_y)
+        for key in ["ArrowDown", "ArrowUp", "PageDown", "ArrowRight", "j", "End"]:
+            self.page.keyboard.press(key)
+        self.page.wait_for_timeout(300)
+        self.focused(101)
+        expect(self.page.locator("#post-102")).to_be_hidden()
+        self.assertEqual(self.page.evaluate("window.scrollY"), scroll_before)
         self.assertEqual(self.audit(), [])
 
-    def test_long_post_can_scroll_without_exposing_the_next_post(self):
-        self.start("?tall")
+    def test_tall_post_has_room_for_inline_controls_on_a_small_screen(self):
+        self.page.set_viewport_size({"width": 900, "height": 660})
+        self.start("?spanish&tall")
         post = self.page.locator("#post-101")
-        top = post.evaluate("node => node.getBoundingClientRect().top")
+        self.capture_home("x-home-tall-post")
+        self.assert_home_geometry(post)
+        box = post.bounding_box()
+        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + 50)
         self.page.mouse.wheel(0, 1900)
-        self.page.mouse.wheel(0, 190)
+        self.page.wait_for_timeout(150)
+        self.assertGreater(post.evaluate("node => node.scrollTop"), 0)
         self.focused(101)
-        self.assertLess(post.evaluate("node => node.getBoundingClientRect().top"), top - 10)
         expect(self.page.locator("#post-102")).to_be_hidden()
-        self.page.wait_for_timeout(280)
-        self.page.mouse.wheel(0, 140)
+        self.assert_home_geometry(post)
+        self.action("Next")
         self.focused(102)
 
-    def test_native_unlike_does_not_advance(self):
+    def test_already_liked_post_advances_without_unliking(self):
         self.start("?liked")
-        self.page.locator("#post-101").get_by_role("button", name="Unlike", exact=True).click()
-        self.focused(101)
-        self.assertEqual(self.audit(), ["unlike:101"])
+        self.like(101)
+        self.focused(102)
+        self.assertEqual(self.audit(), [])
 
     def test_unconfirmed_like_keeps_the_current_post(self):
         self.start("?unconfirmedLike")
@@ -265,7 +301,7 @@ class ExtensionTest(unittest.TestCase):
 
     def test_missing_feedback_never_picks_another_menu_action(self):
         self.start("?missingFeedback")
-        self.overlay.get_by_role("button", name="Not interested", exact=True).click()
+        self.action("Not interested")
         expect(self.overlay.get_by_text("X doesn’t offer Not interested", exact=False)).to_be_visible()
         self.focused(101)
         self.assertEqual(self.audit(), [])
@@ -286,11 +322,11 @@ class ExtensionTest(unittest.TestCase):
 
     def test_waiting_for_next_post_does_not_repeat_an_accepted_action(self):
         self.start("?short")
-        self.overlay.get_by_role("button", name="Not interested", exact=True).click()
+        self.action("Not interested")
         expect(self.overlay.get_by_text("Waiting for another post", exact=False)).to_be_visible()
         self.page.evaluate("insertPost(102)")
         expect(self.page.locator("#post-102")).to_be_hidden()
-        self.page.mouse.wheel(0, 125)
+        self.action("Next")
         self.focused(102)
         self.assertEqual(self.audit(), ["not-interested:101"])
 

@@ -27,6 +27,15 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: npm run test:e2e
+        env:
+          FEED_SCREENSHOT_DIR: test-previews
+      - name: Upload X Home browser previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-home-chromium-previews
+          path: test-previews/*.png
+          if-no-files-found: ignore
       - name: Package verified Chrome build
         id: package
         if: >-

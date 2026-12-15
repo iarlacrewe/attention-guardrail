@@ -90,31 +90,6 @@ input {
   pointer-events: none;
 }
 
-.fd-home-dock {
-  position: fixed;
-  bottom: 12px;
-  left: 50%;
-  width: min(40rem, calc(100vw - 2rem));
-  transform: translateX(-50%);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  pointer-events: none;
-}
-
-.fd-home-dock .fd-progress-pill {
-  min-width: 100px;
-}
-
-.fd-home-dock .fd-action-pill {
-  padding: 0;
-}
-
-.fd-home-dock .fd-pill-btn {
-  padding: 9px 14px;
-}
-
 .fd-progress-pill,
 .fd-action-pill {
   border: 1px solid var(--fd-line);
@@ -561,11 +536,5 @@ input {
 @media (prefers-reduced-motion: reduce) {
   .fd-root * {
     transition: none;
-  }
-}
-
-@media (max-width: 700px) {
-  .fd-home-dock .fd-action-pill {
-    position: static;
   }
 }
