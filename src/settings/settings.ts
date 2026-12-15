@@ -1,18 +1,14 @@
 import { browserApi } from "@/shared/browser-polyfill";
-import { DEFAULT_DAILY_LIMITS, DEFAULT_SITE_SETTINGS } from "@/shared/constants";
-import type { RuntimeMessage, RuntimeResponse, SiteSettings } from "@/types/messages";
+import { DEFAULT_DAILY_LIMITS } from "@/shared/constants";
+import type { RuntimeMessage, RuntimeResponse } from "@/types/messages";
 import type { DailyLimitsConfig, DailyUsage, SessionConfig, ThemeMode } from "@/types/session";
 
 interface DraftState {
   themeMode: ThemeMode;
   sharedDailyLimit: number;
-  hideDistractingElements: boolean;
-  bypassFollowingFeed: boolean;
-  requireDecision: boolean;
 }
 
 const THEME_CACHE_KEY = "focusdeck:settings-theme-mode";
-const SITE_ID = "x";
 
 function mustElement<T extends Element>(selector: string): T {
   const node = document.querySelector<T>(selector);
@@ -42,9 +38,6 @@ function plural(count: number, word: string): string {
 
 const themeInputs = Array.from(document.querySelectorAll<HTMLInputElement>('input[name="themeMode"]'));
 const sharedDailyLimit = mustElement<HTMLInputElement>("#sharedDailyLimit");
-const hideDistractingElements = mustElement<HTMLInputElement>("#hideDistractingElements");
-const bypassFollowingFeed = mustElement<HTMLInputElement>("#bypassFollowingFeed");
-const requireDecision = mustElement<HTMLInputElement>("#requireDecision");
 const usageSummary = mustElement<HTMLParagraphElement>("#usageSummary");
 const usageMeter = mustElement<HTMLSpanElement>("#usageMeter");
 const status = mustElement<HTMLParagraphElement>("#status");
@@ -56,14 +49,10 @@ const clearDailyUsage = mustElement<HTMLButtonElement>("#clearDailyUsage");
 
 const draft: DraftState = {
   themeMode: "system",
-  sharedDailyLimit: DEFAULT_DAILY_LIMITS.global.maxPosts,
-  hideDistractingElements: DEFAULT_SITE_SETTINGS.hideDistractingElements,
-  bypassFollowingFeed: DEFAULT_SITE_SETTINGS.bypassFollowingFeed,
-  requireDecision: DEFAULT_SITE_SETTINGS.requireDecision
+  sharedDailyLimit: DEFAULT_DAILY_LIMITS.global.maxPosts
 };
 
 let savedDailyLimits: DailyLimitsConfig | null = null;
-let savedSiteSettings: SiteSettings | null = null;
 let todayUsage: DailyUsage | null = null;
 let dirty = false;
 let draftRevision = 0;
@@ -147,18 +136,12 @@ function cacheThemeMode(mode: ThemeMode): void {
 function syncDraftFromForm(): void {
   draft.themeMode = readThemeMode();
   draft.sharedDailyLimit = toInt(sharedDailyLimit.value, draft.sharedDailyLimit);
-  draft.hideDistractingElements = hideDistractingElements.checked;
-  draft.bypassFollowingFeed = bypassFollowingFeed.checked;
-  draft.requireDecision = requireDecision.checked;
 }
 
 function renderDraftToForm(): void {
   renderThemeMode(draft.themeMode);
   sharedDailyLimit.value = String(draft.sharedDailyLimit);
   sizeLimitInput();
-  hideDistractingElements.checked = draft.hideDistractingElements;
-  bypassFollowingFeed.checked = draft.bypassFollowingFeed;
-  requireDecision.checked = draft.requireDecision;
 }
 
 function normalizeDailyLimits(limits: DailyLimitsConfig | null | undefined): DailyLimitsConfig {
@@ -189,24 +172,10 @@ async function applyAllChanges(): Promise<void> {
   const revision = draftRevision;
   saveInFlight = true;
   try {
-    const [existingLimitsRes, existingSiteSettingsRes] = await Promise.all([
-      send<DailyLimitsConfig>({ type: "focusdeck:get-daily-limits" }),
-      send<SiteSettings>({ type: "focusdeck:get-site-settings", siteId: SITE_ID })
-    ]);
+    const existingLimitsRes = await send<DailyLimitsConfig>({ type: "focusdeck:get-daily-limits" });
     const baseLimits = existingLimitsRes.ok && existingLimitsRes.data ? existingLimitsRes.data : savedDailyLimits;
     const dailyLimitPayload = readDailyLimitPayload(baseLimits, savedDraft);
-    const siteSettingsPayload: Partial<SiteSettings> = {
-      hideDistractingElements: savedDraft.hideDistractingElements,
-      bypassFollowingFeed: savedDraft.bypassFollowingFeed,
-      requireDecision: savedDraft.requireDecision
-    };
-    const existingSiteSettings =
-      existingSiteSettingsRes.ok && existingSiteSettingsRes.data ? existingSiteSettingsRes.data : savedSiteSettings;
-    if (existingSiteSettings?.enabled === false) {
-      siteSettingsPayload.enabled = false;
-    }
-
-    const [configRes, limitsRes, siteSettingsRes] = await Promise.all([
+    const [configRes, limitsRes] = await Promise.all([
       send<SessionConfig>({
         type: "focusdeck:set-config",
         payload: { themeMode: savedDraft.themeMode }
@@ -214,11 +183,6 @@ async function applyAllChanges(): Promise<void> {
       send<DailyLimitsConfig>({
         type: "focusdeck:set-daily-limits",
         payload: dailyLimitPayload
-      }),
-      send<SiteSettings>({
-        type: "focusdeck:set-site-settings",
-        siteId: SITE_ID,
-        payload: siteSettingsPayload
       })
     ]);
 
@@ -236,15 +200,6 @@ async function applyAllChanges(): Promise<void> {
       savedDailyLimits = normalizeDailyLimits(limitsRes.data);
     }
 
-    if (!siteSettingsRes.ok) {
-      setStatus(siteSettingsRes.error ?? "Couldn't save feed settings.");
-      return;
-    }
-
-    if (siteSettingsRes.data) {
-      savedSiteSettings = siteSettingsRes.data;
-    }
-
     cacheThemeMode(savedDraft.themeMode);
     if (revision === draftRevision) {
       setDirty(false);
@@ -259,11 +214,10 @@ async function applyAllChanges(): Promise<void> {
 }
 
 async function loadData(): Promise<void> {
-  const [configRes, limitsRes, usageRes, siteSettingsRes] = await Promise.all([
+  const [configRes, limitsRes, usageRes] = await Promise.all([
     send<SessionConfig>({ type: "focusdeck:get-config" }),
     send<DailyLimitsConfig>({ type: "focusdeck:get-daily-limits" }),
-    send<DailyUsage>({ type: "focusdeck:get-daily-usage" }),
-    send<SiteSettings>({ type: "focusdeck:get-site-settings", siteId: SITE_ID })
+    send<DailyUsage>({ type: "focusdeck:get-daily-usage" })
   ]);
 
   if (configRes.ok && configRes.data) {
@@ -274,13 +228,6 @@ async function loadData(): Promise<void> {
   if (limitsRes.ok && limitsRes.data) {
     savedDailyLimits = normalizeDailyLimits(limitsRes.data);
     draft.sharedDailyLimit = savedDailyLimits.global.maxPosts;
-  }
-
-  if (siteSettingsRes.ok && siteSettingsRes.data) {
-    savedSiteSettings = siteSettingsRes.data;
-    draft.hideDistractingElements = siteSettingsRes.data.hideDistractingElements;
-    draft.bypassFollowingFeed = siteSettingsRes.data.bypassFollowingFeed;
-    draft.requireDecision = siteSettingsRes.data.requireDecision ?? DEFAULT_SITE_SETTINGS.requireDecision;
   }
 
   renderDraftToForm();
@@ -315,21 +262,6 @@ sharedDailyLimit.addEventListener("change", () => {
   markUnsaved();
 });
 
-hideDistractingElements.addEventListener("change", () => {
-  draft.hideDistractingElements = hideDistractingElements.checked;
-  markUnsaved();
-});
-
-bypassFollowingFeed.addEventListener("change", () => {
-  draft.bypassFollowingFeed = bypassFollowingFeed.checked;
-  markUnsaved();
-});
-
-requireDecision.addEventListener("change", () => {
-  draft.requireDecision = requireDecision.checked;
-  markUnsaved();
-});
-
 applyChanges.addEventListener("click", () => {
   void applyAllChanges();
 });
@@ -337,9 +269,6 @@ applyChanges.addEventListener("click", () => {
 resetDefaults.addEventListener("click", () => {
   draft.themeMode = "system";
   draft.sharedDailyLimit = DEFAULT_DAILY_LIMITS.global.maxPosts;
-  draft.hideDistractingElements = DEFAULT_SITE_SETTINGS.hideDistractingElements;
-  draft.bypassFollowingFeed = DEFAULT_SITE_SETTINGS.bypassFollowingFeed;
-  draft.requireDecision = DEFAULT_SITE_SETTINGS.requireDecision;
   renderDraftToForm();
   renderUsage();
   draftRevision += 1;

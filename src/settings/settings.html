@@ -44,42 +44,6 @@
           </div>
         </section>
 
-        <section class="section" aria-labelledby="feedHeading">
-          <h2 id="feedHeading">Feed</h2>
-          <div class="group">
-            <label class="row" for="hideDistractingElements">
-              <span class="row-copy">
-                <strong>Hide distractions</strong>
-                <small>Hides the right sidebar (Search stays) and Explore, Follow, and Premium in the left menu.</small>
-              </span>
-              <span class="switch">
-                <input id="hideDistractingElements" type="checkbox" role="switch" />
-                <span class="switch-track" aria-hidden="true"></span>
-              </span>
-            </label>
-            <label class="row" for="bypassFollowingFeed">
-              <span class="row-copy">
-                <strong>Let Following scroll freely</strong>
-                <small>The Following tab skips sessions and doesn't count toward your limits.</small>
-              </span>
-              <span class="switch">
-                <input id="bypassFollowingFeed" type="checkbox" role="switch" />
-                <span class="switch-track" aria-hidden="true"></span>
-              </span>
-            </label>
-            <label class="row" for="requireDecision">
-              <span class="row-copy">
-                <strong>Require feedback outside X Home</strong>
-                <small>Use Next to skip on X Home. Turn this off to use ↓ to skip on other X feeds as well.</small>
-              </span>
-              <span class="switch">
-                <input id="requireDecision" type="checkbox" role="switch" />
-                <span class="switch-track" aria-hidden="true"></span>
-              </span>
-            </label>
-          </div>
-        </section>
-
         <section class="section" aria-labelledby="blockHeading">
           <h2 id="blockHeading">Blocked websites</h2>
           <div class="group">
@@ -93,40 +57,6 @@
             </form>
             <ul id="blockedSites" class="block-list"></ul>
             <p id="blockStatus" class="block-status" role="status"></p>
-          </div>
-        </section>
-
-        <section class="section" aria-labelledby="activityHeading">
-          <h2 id="activityHeading">Activity history</h2>
-          <div class="group">
-            <div class="row">
-              <div class="row-copy">
-                <strong>Blocked visits and time on X</strong>
-                <small>Totals by local hour. Only time in a focused X tab counts, and counting pauses when Chrome detects inactivity.</small>
-              </div>
-              <div class="activity-actions">
-                <button id="exportActivity" type="button" class="btn btn-quiet btn-small" disabled>Export CSV</button>
-                <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
-              </div>
-            </div>
-            <div id="activityCharts" class="activity-charts" hidden>
-              <p>Across all recorded days, grouped by time of day in the local time recorded for each visit.</p>
-              <figure id="activeTimeChart">
-                <figcaption>Active time on X</figcaption>
-                <p class="activity-chart-empty">No active time recorded.</p>
-              </figure>
-              <figure id="blockedVisitsChart">
-                <figcaption>Blocked visits</figcaption>
-                <p class="activity-chart-empty">No blocked visits recorded.</p>
-              </figure>
-            </div>
-            <div class="activity-table">
-              <table aria-label="Hourly activity">
-                <thead><tr><th scope="col">Local hour</th><th scope="col">Site</th><th scope="col">Blocked visits</th><th scope="col">Active time</th></tr></thead>
-                <tbody id="activityRows"></tbody>
-              </table>
-            </div>
-            <p id="activityStatus" class="block-status" role="status"></p>
           </div>
         </section>
 
@@ -166,6 +96,17 @@
               </span>
               <button id="clearSnapshot" type="button" class="btn btn-quiet btn-small">Clear</button>
             </div>
+          </div>
+        </section>
+        <section class="section" aria-labelledby="activityHeading">
+          <h2 id="activityHeading">Browsing activity</h2>
+          <div class="group activity-group">
+            <div class="row activity-intro">
+              <p class="hint">Totals across recorded days by local time. Time on X counts while your X tab is focused and Chrome is active.</p>
+              <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
+            </div>
+            <div id="activityCharts" class="activity-charts" hidden></div>
+            <p id="activityStatus" class="block-status" role="status"></p>
           </div>
         </section>
       </main>

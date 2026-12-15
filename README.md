@@ -8,15 +8,15 @@ Attention Guardrail helps you reduce distractions while browsing. It gives X Hom
 | **Not interested** | Send feedback to X and advance |
 | **Next** | Advance without feedback |
 
-The three buttons sit below the current post. Wheel and trackpad input leave the feed on the same post. A post taller than the viewport can be read by scrolling inside the post. If X is still loading another post, use **Next** to try again.
+The post’s action row also shows reposts and views. Wheel and trackpad input leave the feed on the same post. A post taller than the viewport can be read by scrolling inside the post. If X is still loading another post, use **Next** to try again.
 
-The default cap is 20 posts a day across sessions. It resets at midnight. Choose a session size when you open **For You** or **Following**.
+The default cap is 20 posts a day across sessions. It resets at midnight. Choose a session size when you open **For You** or **Following**. X Home is the only page that counts towards the post limits. On X you can see your post counts, active time in the current tab’s visit, and total active time this calendar week.
 
 ## Website blocking and activity
 
 Open settings from the extension’s toolbar icon. Under **Blocked websites**, enter a domain such as `reddit.com`. Grant site access if Chrome asks. The block covers the domain and its subdomains. The block screen links back to settings, where you can remove a site.
 
-**Activity history** charts blocked visits and active time on X across recorded days, grouped by the local time of day. It excludes background tabs and pauses counting when Chrome reports inactivity. Use **Export CSV** to download the full history or **Clear history** to reset it. The browser keeps the activity data on your device. See the [privacy policy](docs/privacy-policy.md).
+**Browsing activity** charts blocked visits and active time on X across recorded days in local 15-minute intervals. Earlier hourly totals appear below the charts. Time counts in the focused X tab and pauses when Chrome reports inactivity. Use **Clear history** to reset the totals. The browser keeps the activity data on your device. See the [privacy policy](docs/privacy-policy.md).
 
 ## Install on Chrome
 

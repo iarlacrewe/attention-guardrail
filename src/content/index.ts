@@ -10,6 +10,7 @@ import { resolveSessionStartConfig } from "@/core/session-config";
 import { installKeyboardShortcuts } from "@/content/keyboard";
 import { installTrackpadDecisions } from "@/content/trackpad";
 import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
+import { setXDailyProgress, setXPostProgress } from "@/content/x-usage";
 import { OverlayController } from "@/content/overlay/overlay";
 import {
   isFollowingBypassActive,
@@ -31,6 +32,7 @@ import { browserApi } from "@/shared/browser-polyfill";
 import { EXTENSION_NAME, OVERLAY_HOST_ID, STORAGE_KEYS } from "@/shared/constants";
 import {
   getSessionConfig,
+  getSessionSnapshot,
   getSiteSettings
 } from "@/shared/storage";
 import { claimSessionSnapshot, clearOwnedSessionSnapshot, getDailyContext } from "@/shared/runtime-state";
@@ -142,7 +144,7 @@ function ensureOverlay(): OverlayController {
     onStartSession: (partial) => {
       void startSession(partial);
     },
-    isRedesignedHome: isRedesignedHome,
+    isRedesignedHome: () => Boolean(adapter),
     onAction: (action) => {
       if (action === "bookmark") void runAction(action, true);
       else void decideOnPost(action);
@@ -763,7 +765,12 @@ function normalizeUiText(value: string): string {
 }
 
 function shouldHideDistractingElements(): boolean {
-  return Boolean(siteSettings?.hideDistractingElements);
+  return Boolean(siteSettings?.enabled);
+}
+
+async function loadXSettings(): Promise<SiteSettings> {
+  const stored = await getSiteSettings("x");
+  return { ...stored, hideDistractingElements: true, bypassFollowingFeed: false, requireDecision: false };
 }
 
 function clearDistractingUiHiddenMarkers(): void {
@@ -854,8 +861,7 @@ function hideLeftNavDistractions(): void {
 }
 
 function setDistractingUiHidden(hidden: boolean, force = false): void {
-  applyXHomeLayout(siteSettings?.enabled === true && new URL(window.location.href).pathname === "/home" &&
-    isFeedRoute(window.location.href));
+  syncXLayout();
   if (!force && distractingUiHiddenState === hidden) {
     return;
   }
@@ -869,6 +875,11 @@ function setDistractingUiHidden(hidden: boolean, force = false): void {
 
   hideRightRailDistractions();
   hideLeftNavDistractions();
+}
+
+function syncXLayout(): void {
+  const url = window.location.href;
+  applyXHomeLayout(siteSettings?.enabled === true && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
 }
 
 function setAuxiliaryUiHidden(hidden: boolean, force = false, feedItems?: PostHandle[]): void {
@@ -961,7 +972,7 @@ function ensureFeedMutationObserver(): void {
     }
 
     if (!hasXFeedMutation(records)) {
-      if (isRedesignedHome() && hasXHomeNavigationMutation(records)) applyXHomeLayout(true);
+      if (hasXHomeNavigationMutation(records)) syncXLayout();
       return;
     }
 
@@ -1377,6 +1388,14 @@ function registerVideoPlaybackStabilityGuard(): void {
   };
 
   const handlePlaybackGuardEvent = (eventType: VideoPlaybackGuardEvent, target: EventTarget | null): void => {
+    if ((eventType === "play" || eventType === "playing") && isRedesignedHome() &&
+        engine?.getPhase() === "active" && target instanceof HTMLMediaElement) {
+      const card = target.closest(X_CARD_SELECTOR);
+      if (card?.closest("[data-focusdeck-hidden='true'], [data-focusdeck-locked='true']")) {
+        target.pause();
+        return;
+      }
+    }
     const { postId, matched } = isTargetInsideFocusedVideo(eventType, target);
     if (matched && (eventType === "pointerdown" || eventType === "click")) {
       lastFocusedVideoInteractionPostId = postId;
@@ -1455,7 +1474,7 @@ async function maybeShowPrompt(): Promise<void> {
   const isCurrent = () => generation === promptGeneration && route === routeGeneration && !engine &&
     isFeedRoute(window.location.href) && !isFollowingFeedBypassActive();
   setAdUnitsHidden(true);
-  siteSettings = siteSettings ?? (await getSiteSettings(adapter.id));
+  siteSettings = siteSettings ?? await loadXSettings();
   if (!isCurrent()) {
     return;
   }
@@ -1490,6 +1509,7 @@ async function maybeShowPrompt(): Promise<void> {
   }
   const { limits: dailyLimits, usage: dailyUsage } = context;
   applyThemeModeFromConfig(config);
+  setXDailyProgress(context);
 
   if (!siteSettings.enabled) {
     setFeedLocked(false);
@@ -1542,12 +1562,13 @@ async function runSessionStart(overrides: Partial<SessionConfig>, resumeSnapshot
   ensureFocusLayerStyle();
   const overlayRef = ensureOverlay();
   const [baseConfig, context, nextSiteSettings] = await Promise.all([
-    getSessionConfig(), getDailyContext(), getSiteSettings(adapter.id)
+    getSessionConfig(), getDailyContext(), loadXSettings()
   ]);
   if (!isCurrent()) {
     return false;
   }
   const { limits: dailyLimits, usage: dailyUsage } = context;
+  setXDailyProgress(context);
   siteSettings = nextSiteSettings;
 
   if (!siteSettings.enabled) {
@@ -1638,6 +1659,7 @@ async function runSessionStart(overrides: Partial<SessionConfig>, resumeSnapshot
       return;
     }
     overlayRef.setView(postLimitExploreMode ? null : view);
+    if (view) setXPostProgress(view.snapshot, localEngine.getDailyUsage());
     applyFocusLayer(view);
   });
 
@@ -1805,19 +1827,7 @@ async function openFocusedPostInBackground(): Promise<void> {
 }
 
 function isFeedRoute(url: string): boolean {
-  if (!adapter) {
-    return false;
-  }
-
-  if (adapter.isAuthenticated && !adapter.isAuthenticated(url)) {
-    return false;
-  }
-
-  if (adapter.isFeedPage) {
-    return adapter.isFeedPage(url);
-  }
-
-  return true;
+  return Boolean(adapter && new URL(url).pathname === "/home" && xAdapter.isFeedPage(url));
 }
 
 function isDetailRoute(url: string): boolean {
@@ -2132,6 +2142,7 @@ function registerMessageHandlers(): void {
 }
 
 function applyDailyContext(context: DailyContext): boolean {
+  setXDailyProgress(context);
   const reached = isDailyLimitReached(context.limits, context.usage, adapter!.id);
   if (reached) {
     if (postLimitExploreMode === "session") postLimitExploreMode = "both";
@@ -2227,7 +2238,7 @@ function registerStorageWatchers(): void {
     }
 
     void (async () => {
-      siteSettings = await getSiteSettings(adapter.id);
+      siteSettings = await loadXSettings();
       promptGeneration += 1;
       setDistractingUiHidden(shouldHideDistractingElements(), true);
 
@@ -2309,9 +2320,15 @@ async function bootstrap(): Promise<void> {
   registerRouteFallbackWatcher();
   registerMessageHandlers();
   applyThemeModeFromConfig(await getSessionConfig());
-  siteSettings = await getSiteSettings(adapter.id);
+  siteSettings = await loadXSettings();
   setAdUnitsHidden(true);
   setDistractingUiHidden(shouldHideDistractingElements(), true);
+  if (!isFeedRoute(window.location.href) && siteSettings.enabled) {
+    void getSessionSnapshot().then((snapshot) => {
+      if (!engine && !contextInvalidated) setXPostProgress(snapshot);
+    }).catch(() => undefined);
+    void refreshDailyContext().catch(() => undefined);
+  }
   const bypassActive = await syncFollowingFeedBypassState();
   if (!bypassActive) {
     setAuxiliaryUiHidden(isFeedRoute(window.location.href));

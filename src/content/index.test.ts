@@ -36,6 +36,7 @@ vi.mock("@/shared/browser-polyfill", () => ({ browserApi: {
 } }));
 vi.mock("@/shared/storage", () => ({
   getSessionConfig: async () => ({ themeMode: "system", postLimit: 20, minimalMode: true }),
+  getSessionSnapshot: async () => state.snapshot,
   getSiteSettings: async () => ({ enabled: true, hideDistractingElements: false, bypassFollowingFeed: true, requireDecision: false })
 }));
 vi.mock("@/shared/runtime-state", () => ({

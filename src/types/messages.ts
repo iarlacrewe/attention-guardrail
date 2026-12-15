@@ -20,6 +20,7 @@ export interface DailyViewResult extends DailyContext {
 }
 
 export type RuntimeMessage =
+  | { type: "guardrail:get-x-usage" }
   | { type: "guardrail:get-activity" | "guardrail:clear-activity" | "guardrail:record-block" }
   | { type: "guardrail:list-blocks" }
   | { type: "guardrail:add-block" | "guardrail:remove-block"; domain: string }
