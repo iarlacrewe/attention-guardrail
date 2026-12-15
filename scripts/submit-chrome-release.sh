@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+archive=${1:?Pass the verified Chrome ZIP path}
+: "${CWS_PUBLISHER_ID:?Set the Chrome Web Store publisher ID}"
+: "${CWS_CLIENT_ID:?Set the OAuth client ID}"
+: "${CWS_CLIENT_SECRET:?Set the OAuth client secret}"
+: "${CWS_REFRESH_TOKEN:?Set the OAuth refresh token}"
+
+item="publishers/${CWS_PUBLISHER_ID}/items/abomaefamfkfjjdjljpmoggpnnonjafh"
+api=https://chromewebstore.googleapis.com
+
+token=$(curl --silent --show-error --fail --max-time 30 \
+  --data-urlencode 'grant_type=refresh_token' \
+  --data-urlencode "client_id=${CWS_CLIENT_ID}" \
+  --data-urlencode "client_secret=${CWS_CLIENT_SECRET}" \
+  --data-urlencode "refresh_token=${CWS_REFRESH_TOKEN}" \
+  https://oauth2.googleapis.com/token | jq -er '.access_token | strings | select(length > 0)')
+if [[ ${GITHUB_ACTIONS:-} == true ]]; then
+  printf '::add-mask::%s\n' "$token"
+fi
+
+store_request() {
+  curl --silent --show-error --fail --max-time 90 --oauth2-bearer "$token" "$@"
+}
+
+upload=$(store_request --header 'Content-Type: application/zip' --data-binary "@$archive" \
+  "$api/upload/v2/$item:upload")
+state=$(jq -er '.uploadState' <<< "$upload")
+
+for ((attempt=0; attempt<24; attempt++)); do
+  if [[ $state != IN_PROGRESS ]]; then break; fi
+  sleep 5
+  status=$(store_request "$api/v2/$item:fetchStatus")
+  state=$(jq -er '.lastAsyncUploadState' <<< "$status")
+done
+
+if [[ $state != SUCCEEDED ]]; then
+  printf 'Chrome Web Store upload did not succeed (state: %s). Check the Developer Dashboard.\n' "$state" >&2
+  exit 1
+fi
+
+store_request --header 'Content-Type: application/json' \
+  --data '{"publishType":"DEFAULT_PUBLISH"}' "$api/v2/$item:publish" >/dev/null
+printf 'Chrome Web Store accepted the submission for review.\n'
