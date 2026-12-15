@@ -224,7 +224,7 @@ function resolveFramePermalink(card: Element): string | undefined {
   }
 }
 
-function resolveCardPermalink(card: HTMLElement): string | undefined {
+export function resolveCardPermalink(card: HTMLElement): string | undefined {
   return resolveFramePermalink(card) ?? resolvePermalinkFromScope(card, card, true);
 }
 
@@ -796,11 +796,15 @@ function parseQuotedMeta(root: HTMLElement): QuotedPostMeta | null {
   };
 }
 
+export function isXFeedbackMenuItem(item: HTMLElement): boolean {
+  return /^(?:not interested\b|show fewer\b|this post isn['’]t relevant\b|no me interesa\b)/i.test(item.textContent?.trim() ?? "");
+}
+
 function findFeedbackItems(): HTMLElement[] {
   const candidates = document.querySelectorAll<HTMLElement>("[role='menuitem']");
   return Array.from(candidates).filter((item) =>
     !item.closest?.("[hidden], [aria-hidden='true'], [data-state='closed']") &&
-    /^(?:not interested\b|show fewer\b|this post isn['’]t relevant\b|no me interesa\b)/i.test(item.textContent?.trim() ?? "")
+    isXFeedbackMenuItem(item)
   );
 }
 
@@ -828,16 +832,18 @@ function waitForMenuItem(existing: Set<HTMLElement>, timeoutMs = 1200): Promise<
   });
 }
 
-function findPostMenuButton(root: HTMLElement): HTMLElement | null {
-  const legacy = root.querySelector<HTMLElement>("button[data-testid='caret']");
+export function findPostMenuButton(root: HTMLElement): HTMLElement | null {
+  const legacy = getScopedElements<HTMLElement>(root, "button[data-testid='caret']", root)
+    .find((button) => !isInsideSecondary(root, button));
   if (legacy) {
     return legacy;
   }
 
   // Repost and Share open menus too, but they sit in the action row; the post menu is in the header.
   const headerMenu = getScopedElements<HTMLElement>(root, "button[aria-haspopup='menu']", root)
-    .find((button) => !button.closest("[role='group'], [data-engagement-action]"));
-  return headerMenu ?? root.querySelector<HTMLElement>("button[aria-label*='More']");
+    .find((button) => !isInsideSecondary(root, button) && !button.closest("[role='group'], [data-engagement-action]"));
+  return headerMenu ?? getScopedElements<HTMLElement>(root, "button[aria-label*='More'], button[aria-label*='Más']", root)
+    .find((button) => !isInsideSecondary(root, button)) ?? null;
 }
 
 function isExternalCandidate(url: string): boolean {

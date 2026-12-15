@@ -1309,7 +1309,8 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
     syncXHomeActions(
       view.focusedHandle?.element ?? null,
       (decision) => { void decideOnPost(decision); },
-      () => { void advanceXHome(); }
+      () => { void advanceXHome(); },
+      (message) => { setStatus(message); }
     );
   } else {
     clearXHomeActions();

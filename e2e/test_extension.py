@@ -149,7 +149,8 @@ class ExtensionTest(unittest.TestCase):
         expect(tabs).to_be_in_viewport(ratio=1)
         expect(composer).to_be_in_viewport(ratio=1)
         expect(footer).to_be_in_viewport(ratio=1)
-        card_box, footer_box = post.bounding_box(), footer.bounding_box()
+        card_box = post.bounding_box()
+        footer_box = self.page.locator("[data-focusdeck-home-actions]").bounding_box()
         tabs_box, composer_box = tabs.bounding_box(), composer.bounding_box()
         top_limit = 80 if self.page.viewport_size["width"] <= 1040 else 24
         self.assertLessEqual(tabs_box["y"], top_limit, "The feed tabs should start near the top of the window")
@@ -159,13 +160,13 @@ class ExtensionTest(unittest.TestCase):
         self.assertAlmostEqual(card_box["y"] + card_box["height"], footer_box["y"], delta=2)
         self.assertAlmostEqual(card_box["x"], footer_box["x"], delta=2)
         self.assertAlmostEqual(card_box["width"], footer_box["width"], delta=2)
-        for label in ["Repost", "Like", "Views", "Not interested", "Next"]:
+        for label in ["Repost", "Like", "Dislike", "Bookmark", "Next"]:
             expect(footer.get_by_role("button", name=label, exact=True)).to_be_in_viewport(ratio=1)
         expect(self.page.locator("#new-posts")).to_be_hidden()
         expect(self.page.locator("#drawers button").first).to_be_hidden()
         expect(self.page.locator("#drawers button").last).to_be_hidden()
         expect(self.page.locator("#add-feed")).to_be_hidden()
-        expect(post.locator("[aria-label='Native engagement']")).to_be_hidden()
+        expect(post.locator(".native-engagement")).to_be_hidden()
         expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
 
     def test_settings_graphs_show_quarter_hours_on_hover_and_keep_older_totals(self):
@@ -227,7 +228,7 @@ class ExtensionTest(unittest.TestCase):
             expect(usage.locator('[data-metric="visit"]')).to_have_text(re.compile(r"(?:<1s|[0-9]+m [0-9]+s)"))
             expect(usage.locator('[data-metric="week"]')).to_have_text(re.compile(r"(?:<1s|[0-9]+m [0-9]+s)"))
         navigation = self.page.get_by_role("navigation", name="Primary")
-        expect(navigation.get_by_role("link", name="Settings and privacy")).to_have_attribute("href", "/settings")
+        expect(navigation.get_by_role("link", name="Settings")).to_have_attribute("href", "/settings")
         navigation.get_by_role("link", name="Profile").click()
         expect(self.page).to_have_url("https://x.com/founder")
         expect(self.page.locator("#post-101")).to_be_visible()
@@ -237,7 +238,7 @@ class ExtensionTest(unittest.TestCase):
         expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
         expect(navigation.get_by_role("link")).to_have_count(2)
         expect(usage.locator('[data-metric="daily"]')).to_have_text("1 / 2")
-        expect(navigation.get_by_role("link", name="Settings and privacy")).to_be_visible()
+        expect(navigation.get_by_role("link", name="Settings")).to_be_visible()
         self.page.mouse.move(750, 490)
         self.page.mouse.wheel(0, 550)
         self.page.wait_for_function("window.scrollY > 0")
@@ -247,22 +248,111 @@ class ExtensionTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 900, "height": 660})
         expect(usage).to_be_in_viewport(ratio=1)
 
-    def test_post_actions_show_native_metrics_and_hide_the_late_new_posts_banner(self):
+    def test_post_actions_reuse_native_icons_and_show_timestamp_and_views(self):
         self.start("?spanish&dark")
         self.page.evaluate("""document.getElementById('new-posts').insertAdjacentHTML(
             'afterend', '<button id="late-new-posts">Mostrar 71 posts</button>')""")
         expect(self.page.locator("#late-new-posts")).to_be_hidden()
         footer = self.page.get_by_role("group", name="Post actions", exact=True)
-        for label, count in [("Repost", "12"), ("Like", "24"), ("Views", "340")]:
-            button = footer.get_by_role("button", name=label, exact=True)
-            expect(button).to_have_text(count)
-            expect(button.locator("svg")).to_be_visible()
+        self.assertEqual(footer.get_by_role("button").evaluate_all(
+            "buttons => buttons.map(button => button.getAttribute('aria-label'))"),
+            ["Repost", "Like", "Dislike", "Bookmark", "Next"])
+        for label, count in [("Repost", "12"), ("Like", "24"), ("Bookmark", "16")]:
+            expect(footer.get_by_role("button", name=label, exact=True)).to_have_text(count)
+        for label, source in [("Repost", "retweet"), ("Bookmark", "bookmark")]:
+            path = self.page.locator(f"#post-101 [data-testid='{source}'] svg path").get_attribute("d")
+            expect(footer.get_by_role("button", name=label, exact=True).locator("path")).to_have_attribute("d", path)
+        metadata = self.page.locator("[data-guardrail-post-metadata]")
+        expect(metadata.locator("time")).to_have_attribute("datetime", "2026-12-14T12:00:00.000Z")
+        expect(metadata.locator("time")).to_be_in_viewport(ratio=1)
+        expect(metadata.locator("strong")).to_have_text("340")
+        metadata.get_by_role("link", name="340 Visualizaciones").click()
         self.action("Repost")
-        self.action("Views")
+        bookmark = footer.get_by_role("button", name="Bookmark", exact=True)
+        bookmark.click()
+        expect(bookmark).to_have_attribute("aria-pressed", "true")
+        expect(bookmark).to_have_text("17")
+        bookmark.click()
+        expect(bookmark).to_have_attribute("aria-pressed", "false")
+        expect(bookmark).to_have_text("16")
         self.focused(101)
-        self.assertEqual(self.audit(), ["repost-menu:101", "views:101"])
+        self.assertEqual(self.audit(), ["views:101", "repost-menu:101", "bookmark:101", "unbookmark:101"])
         self.assert_home_geometry(self.page.locator("#post-101"))
         self.capture_home("x-home-dark-engagement")
+
+    def test_rebuilt_post_reads_views_from_engagement_metadata(self):
+        self.start("?frame&spanish&aggregateViews")
+        metadata = self.page.locator("[data-guardrail-post-metadata]")
+        expect(metadata.get_by_role("link", name="12.345 Visualizaciones")).to_have_attribute(
+            "href", "https://x.com/founder/status/101")
+        expect(metadata.locator("time")).not_to_have_text("")
+        self.assert_home_geometry(self.page.locator("#post-101"))
+
+    def test_unavailable_view_count_keeps_the_link_to_post_details(self):
+        self.start("?frame&missingViews")
+        metadata = self.page.locator("[data-guardrail-post-metadata]")
+        expect(metadata.get_by_role("link", name="Views", exact=True)).to_have_attribute(
+            "href", "https://x.com/founder/status/101")
+        expect(metadata.locator("strong")).to_have_text("")
+
+    def test_post_menu_puts_native_share_first_and_dislike_still_advances(self):
+        self.start("?spanish&menus")
+        card = self.page.locator("#post-101")
+        more = card.get_by_role("button", name="More", exact=True)
+        more.click()
+        menu = self.page.get_by_role("menu")
+        share = menu.get_by_role("menuitem").first
+        expect(share).to_have_text("Compartir")
+        expect(share.locator("path")).to_have_attribute(
+            "d", card.locator("[data-testid='share'] path").get_attribute("d"))
+        expect(menu.get_by_role("menuitem", name="No me interesa este post")).to_have_count(0)
+        expect(menu.get_by_role("menuitem", name="Mute user")).to_be_visible()
+        share.click()
+        expect(menu.get_by_role("menuitem", name="Copy link to post")).to_be_visible()
+        self.focused(101)
+        self.assertEqual(self.audit(), ["share-menu:101"])
+        menu.get_by_role("menuitem", name="Copy link to post").click()
+        self.action("Repost")
+        expect(menu.get_by_role("menuitem", name="Repost this post")).to_be_visible()
+        expect(menu.get_by_role("menuitem", name="Compartir")).to_have_count(0)
+        menu.get_by_role("menuitem", name="Repost this post").click()
+        more.click()
+        expect(menu.get_by_role("menuitem").first).to_have_text("Compartir")
+        self.action("Dislike")
+        self.focused(102)
+        self.assertEqual(self.audit(), ["share-menu:101", "repost-menu:101", "not-interested:101"])
+
+    def test_rebuilt_sidebar_and_timeline_stay_clean_after_spa_navigation(self):
+        self.start("?spanish")
+        navigation = self.page.get_by_role("navigation", name="Primary")
+        for _ in range(2):
+            self.page.evaluate("remountNavigation()")
+            expect(navigation.locator("[data-guardrail-nav-item]")).to_have_count(3)
+            names = navigation.locator("[data-guardrail-nav-item]").evaluate_all(
+                "controls => controls.map(control => control.getAttribute('aria-label'))")
+            self.assertEqual(names, ["Search", "Settings", "Perfil"])
+            styles = navigation.locator("[data-guardrail-nav-item]").evaluate_all("""controls => controls.map(control => {
+                const style = getComputedStyle(control);
+                const icon = control.querySelector('svg').getBoundingClientRect();
+                return [style.fontFamily, style.fontSize, style.fontWeight, icon.width, icon.height];
+            })""")
+            self.assertTrue(all(style == styles[0] for style in styles))
+            expect(self.page.locator("#native-compose-copy")).to_be_hidden()
+            expect(self.page.get_by_text("College Football", exact=True)).to_be_hidden()
+            expect(self.page.locator("#add-feed")).to_be_hidden()
+            expect(self.page.locator("#composer button")).to_be_visible()
+            expect(self.page.get_by_role("button", name="Para ti")).to_have_attribute("aria-selected", "true")
+            following = self.page.get_by_role("button", name="Siguiendo")
+            following.click()
+            expect(following).to_have_attribute("aria-selected", "true")
+            self.page.evaluate("""document.querySelector('#replacement-tabs').insertAdjacentHTML(
+                'beforeend', '<button data-slot="xds-tabs-trigger">Another feed</button>')""")
+            expect(self.page.get_by_text("Another feed", exact=True)).to_be_hidden()
+            navigation.get_by_role("link", name="Perfil").click()
+            expect(self.page).to_have_url("https://x.com/founder")
+            expect(self.page.locator("#native-compose-copy")).to_be_hidden()
+            self.page.go_back()
+            self.focused(101)
 
     def test_sidebar_search_opens_native_results_and_keeps_the_simple_navigation(self):
         self.start()
@@ -276,13 +366,13 @@ class ExtensionTest(unittest.TestCase):
         search_input.press("Enter")
         expect(self.page.get_by_role("heading", name="Search results for tech startups")).to_be_visible()
         expect(search).to_be_visible()
-        expect(navigation.get_by_role("link", name="Settings and privacy")).to_be_visible()
+        expect(navigation.get_by_role("link", name="Settings")).to_be_visible()
         expect(self.page.locator("#post-101")).to_be_visible()
         expect(self.page.locator("#post-102")).to_be_visible()
 
     def test_advancing_stops_playing_video_after_next_like_and_not_interested(self):
         self.start("?playing")
-        for post_id, action in enumerate(["Next", "Like", "Not interested"], start=101):
+        for post_id, action in enumerate(["Next", "Like", "Dislike"], start=101):
             with self.subTest(action=action):
                 self.focused(post_id)
                 self.page.locator(f"#post-{post_id}").get_by_role("button", name="Play test video").click()
@@ -360,7 +450,7 @@ class ExtensionTest(unittest.TestCase):
         self.start("?frame&spanish")
         self.like(101)
         self.focused(102)
-        self.action("Not interested")
+        self.action("Dislike")
         self.focused(103)
         expect(self.page.locator("#post-102")).to_have_count(0)
         self.assertEqual(self.audit(), ["like:101", "not-interested:102"])
@@ -412,7 +502,7 @@ class ExtensionTest(unittest.TestCase):
 
     def test_missing_feedback_never_picks_another_menu_action(self):
         self.start("?missingFeedback")
-        self.action("Not interested")
+        self.action("Dislike")
         expect(self.overlay.get_by_text("X doesn’t offer Not interested", exact=False)).to_be_visible()
         self.focused(101)
         self.assertEqual(self.audit(), [])
@@ -433,7 +523,7 @@ class ExtensionTest(unittest.TestCase):
 
     def test_waiting_for_next_post_does_not_repeat_an_accepted_action(self):
         self.start("?short")
-        self.action("Not interested")
+        self.action("Dislike")
         expect(self.overlay.get_by_text("Waiting for another post", exact=False)).to_be_visible()
         self.page.evaluate("insertPost(102)")
         expect(self.page.locator("#post-102")).to_be_hidden()

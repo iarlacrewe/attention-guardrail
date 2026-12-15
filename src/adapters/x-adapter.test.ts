@@ -88,6 +88,7 @@ class CardFixture {
   querySelectorAll(selector: string): unknown[] {
     if (selector.startsWith("a[")) return this.links;
     if (selector === "button") return this.buttons;
+    if (selector === "button[data-testid='caret']") return this.buttons.filter((button) => button.dataset.testid === "caret");
     if (selector.includes("promotedIndicator")) return this.markers;
     return [];
   }
@@ -168,6 +169,7 @@ describe("X card enumeration, progress and action safety", () => {
     try {
       const root = card("1");
       const caret = new ButtonFixture(root, "");
+      caret.dataset.testid = "caret";
       root.buttons = [caret];
       const menu = new ButtonFixture(root, "");
       menu.textContent = "Not interested";
