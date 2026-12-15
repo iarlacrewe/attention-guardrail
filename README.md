@@ -2,16 +2,15 @@
 
 Attention Guardrail helps you reduce distractions while browsing. It gives X Home a one-post-at-a-time view, blocks websites you choose, and records local activity so you can see when distractions tend to happen.
 
-| Input | Action |
+| X Home control | Action |
 | --- | --- |
-| Scroll down or press `↓` | Advance without feedback |
-| Scroll up or press `↑` | Return to the previous post without feedback |
-| Click the post’s native **Like** button | Like the post and advance once X confirms the change |
-| Click **Not interested** | Send X's feedback and advance |
+| **Like** | Like the post and advance once X confirms |
+| **Not interested** | Send feedback to X and advance |
+| **Next** | Advance without feedback |
 
-The default cap is 20 posts a day across sessions. It resets at midnight. Choose a session size when you open **For You** or **Following**. A vertical gesture advances one post at a time. Long posts scroll within the current card before you can move on. Horizontal swipes leave the feed in place.
+The three buttons sit below the current post. Wheel and trackpad input leave the feed on the same post. A post taller than the viewport can be read by scrolling inside the post. If X is still loading another post, use **Next** to try again.
 
-If X's feedback action is unavailable, the current post stays in view. If the next post hasn't loaded yet after a successful decision, scroll down or press `↓` to continue without sending feedback again.
+The default cap is 20 posts a day across sessions. It resets at midnight. Choose a session size when you open **For You** or **Following**.
 
 ## Website blocking and activity
 

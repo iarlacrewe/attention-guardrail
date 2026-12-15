@@ -7,31 +7,17 @@ function normalizeTabText(value: string): string {
   return value.replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+export function detectHomeTab(tab: Element): SelectedHomeTimeline {
+  const labels = [tab.textContent ?? "", tab.getAttribute("aria-label") ?? ""].map(normalizeTabText);
+  if (labels.some((label) => /^(for you|para ti)$/.test(label))) return "forYou";
+  if (labels.some((label) => /^(following|siguiendo)$/.test(label))) return "following";
+  return null;
+}
+
 export function detectSelectedHomeTimeline(root: ParentNode = document): SelectedHomeTimeline {
-  const selectedTabs = Array.from(root.querySelectorAll<HTMLElement>("[role='tab'][aria-selected='true']"));
-  const matches = new Set<Exclude<SelectedHomeTimeline, null>>();
-
-  for (const tab of selectedTabs) {
-    const label = normalizeTabText([tab.textContent ?? "", tab.getAttribute("aria-label") ?? ""].join(" "));
-
-    if (!label) {
-      continue;
-    }
-
-    if (label.includes("for you")) {
-      matches.add("forYou");
-    }
-
-    if (label.includes("following")) {
-      matches.add("following");
-    }
-  }
-
-  if (matches.size !== 1) {
-    return null;
-  }
-
-  return Array.from(matches)[0] ?? null;
+  const selectedTabs = Array.from(root.querySelectorAll("[role='tab'][aria-selected='true']"));
+  const matches = new Set(selectedTabs.map(detectHomeTab).filter((tab) => tab !== null));
+  return matches.size === 1 ? matches.values().next().value ?? null : null;
 }
 
 export function isFollowingBypassActive(

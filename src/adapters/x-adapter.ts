@@ -800,7 +800,7 @@ function findFeedbackItems(): HTMLElement[] {
   const candidates = document.querySelectorAll<HTMLElement>("[role='menuitem']");
   return Array.from(candidates).filter((item) =>
     !item.closest?.("[hidden], [aria-hidden='true'], [data-state='closed']") &&
-    /^(?:not interested\b|show fewer\b|this post isn['’]t relevant\b)/i.test(item.textContent?.trim() ?? "")
+    /^(?:not interested\b|show fewer\b|this post isn['’]t relevant\b|no me interesa\b)/i.test(item.textContent?.trim() ?? "")
   );
 }
 
@@ -1160,11 +1160,6 @@ export class XAdapter implements Adapter {
     return { liked: Boolean(unlike || like?.getAttribute("aria-pressed") === "true"), like };
   }
 
-  isLikeClick(handle: PostHandle, target: Element): boolean {
-    const { liked, like } = this.likeControl(handle);
-    return Boolean(!liked && like && !like.disabled && like.getAttribute("aria-disabled") !== "true" && like.contains(target));
-  }
-
   async like(handle: PostHandle): Promise<ActionResult> {
     const { liked, like } = this.likeControl(handle);
     if (liked) return { ok: true, message: "Post already liked." };
@@ -1176,7 +1171,7 @@ export class XAdapter implements Adapter {
     return this.confirmLike(handle);
   }
 
-  async confirmLike(handle: PostHandle): Promise<ActionResult> {
+  private async confirmLike(handle: PostHandle): Promise<ActionResult> {
     const permalink = this.getPermalink(handle);
     const deadline = Date.now() + 1500;
     while (handle.element.isConnected && this.getPermalink(handle) === permalink) {

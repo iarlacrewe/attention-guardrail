@@ -325,8 +325,7 @@ export class OverlayController {
     }
 
     const { snapshot } = view;
-    const home = this.callbacks.isRedesignedHome?.() ?? false;
-    if (snapshot.phase === "idle" || snapshot.phase === "prompting") {
+    if (this.callbacks.isRedesignedHome?.() || snapshot.phase === "idle" || snapshot.phase === "prompting") {
       return null;
     }
 
@@ -334,11 +333,11 @@ export class OverlayController {
     shell.className = "fd-floating-layer";
 
     const dock = document.createElement("aside");
-    dock.className = home ? "fd-home-dock" : "fd-top-dock";
+    dock.className = "fd-top-dock";
     dock.setAttribute("aria-label", `${EXTENSION_NAME} session`);
 
     const row = document.createElement("div");
-    row.className = `fd-action-pill ${!home && snapshot.config.minimalMode ? "fd-action-pill-minimal" : ""}`.trim();
+    row.className = `fd-action-pill ${snapshot.config.minimalMode ? "fd-action-pill-minimal" : ""}`.trim();
     row.setAttribute("role", "toolbar");
     row.setAttribute("aria-label", "Post actions");
 
@@ -360,16 +359,12 @@ export class OverlayController {
       return node;
     };
 
-    if (home) {
-      row.append(button("Not interested", "", () => this.callbacks.onAction("notInterested")));
-    } else {
-      row.append(
-        button("Open", "O", this.callbacks.onOpenPost),
-        button("Save", "S", () => this.callbacks.onAction("bookmark")),
-        button("Not interested", "←", () => this.callbacks.onAction("notInterested"), "danger", "ArrowLeft"),
-        button("Like", "→", () => this.callbacks.onAction("like"), "", "ArrowRight")
-      );
-    }
+    row.append(
+      button("Open", "O", this.callbacks.onOpenPost),
+      button("Save", "S", () => this.callbacks.onAction("bookmark")),
+      button("Not interested", "←", () => this.callbacks.onAction("notInterested"), "danger", "ArrowLeft"),
+      button("Like", "→", () => this.callbacks.onAction("like"), "", "ArrowRight")
+    );
 
     dock.append(this.renderProgress(view), row);
     shell.append(dock);

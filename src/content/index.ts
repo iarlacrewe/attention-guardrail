@@ -9,7 +9,7 @@ import { DeckEngine, type DeckViewState } from "@/core/deck-engine";
 import { resolveSessionStartConfig } from "@/core/session-config";
 import { installKeyboardShortcuts } from "@/content/keyboard";
 import { installTrackpadDecisions } from "@/content/trackpad";
-import { applyXHomeLayout, centerXHomeCard, hasXHomeNavigationMutation, installXHomeWheel, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
+import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
 import { OverlayController } from "@/content/overlay/overlay";
 import {
   isFollowingBypassActive,
@@ -34,7 +34,7 @@ import {
   getSiteSettings
 } from "@/shared/storage";
 import { claimSessionSnapshot, clearOwnedSessionSnapshot, getDailyContext } from "@/shared/runtime-state";
-import type { ActionResult, AdapterAction, PostDecision, PostHandle } from "@/types/adapter";
+import type { AdapterAction, PostDecision, PostHandle } from "@/types/adapter";
 import type { DailyContext, RuntimeMessage, RuntimeResponse, SiteSettings } from "@/types/messages";
 import type { DailyUsage, SessionConfig, SessionSnapshot } from "@/types/session";
 
@@ -449,6 +449,7 @@ function ensureFocusLayerStyle(): void {
 }
 
 function clearFocusLayer(): void {
+  clearXHomeActions();
   feedLocked = false;
   document.querySelectorAll<HTMLElement>("[data-focusdeck-focused='true']").forEach((node) => {
     node.removeAttribute("data-focusdeck-focused");
@@ -567,7 +568,7 @@ function installSessionKeyboardShortcuts(): void {
   const isActive = () => engine?.getPhase() === "active" && isFeedRoute(window.location.href) &&
     !isFollowingFeedBypassActive() && !popupScrollLocked;
   const move = (direction: 1 | -1) => {
-    if (isRedesignedHome() || siteSettings?.requireDecision === false) {
+    if (!isRedesignedHome() && siteSettings?.requireDecision === false) {
       void (direction === 1 ? engine?.next() : engine?.previous());
     }
   };
@@ -592,27 +593,9 @@ function installSessionKeyboardShortcuts(): void {
     () => isActive() && !isRedesignedHome(),
     (decision) => { void decideOnPost(decision); }
   );
-  const removeHomeWheel = installXHomeWheel(
-    () => isActive() && isRedesignedHome(),
-    () => document.querySelector<HTMLElement>("[data-focusdeck-focused='true']"),
-    move
-  );
-  const onLikeClick = (event: MouseEvent) => {
-    if (!event.isTrusted || !isActive() || !isRedesignedHome() || !(event.target instanceof Element)) return;
-    const card = event.target.closest("[data-focusdeck-focused='true']");
-    if (!card) return;
-    const focused = engine?.getViewState()?.focusedHandle;
-    if (focused?.element === card && xAdapter.isLikeClick(focused, event.target)) {
-      // X receives the original click. The extension advances only after the native state changes.
-      void decideOnPost("like", (handle) => xAdapter.confirmLike(handle));
-    }
-  };
-  window.addEventListener("click", onLikeClick, true);
   keyboardCleanup = () => {
     removeKeyboard();
     removeTrackpad();
-    removeHomeWheel();
-    window.removeEventListener("click", onLikeClick, true);
   };
 }
 
@@ -1284,7 +1267,6 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
       allowedCardIds.set(handle.element, handle.id);
       if (!handle.element.hasAttribute("data-focusdeck-focused")) {
         handle.element.setAttribute("data-focusdeck-focused", "true");
-        if (isRedesignedHome()) centerXHomeCard(handle.element);
       }
       if (handle.element.hasAttribute("data-focusdeck-hidden")) {
         handle.element.removeAttribute("data-focusdeck-hidden");
@@ -1312,6 +1294,15 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
     }
   }
 
+  if (isRedesignedHome() && phase === "active") {
+    syncXHomeActions(
+      view.focusedHandle?.element ?? null,
+      (decision) => { void decideOnPost(decision); },
+      () => { void advanceXHome(); }
+    );
+  } else {
+    clearXHomeActions();
+  }
   hydrateFocusedPostVideos(view.focusedHandle?.element ?? null, focusedId);
 }
 
@@ -1754,9 +1745,19 @@ async function stopSession(): Promise<void> {
   await maybeShowPrompt();
 }
 
-async function decideOnPost(decision: PostDecision, confirm?: (handle: PostHandle) => Promise<ActionResult>): Promise<void> {
-  const result = await engine?.decide(decision, confirm);
-  if (result?.message) setStatus(result.message);
+async function advanceXHome(): Promise<void> {
+  const current = engine;
+  if (!current || current.getPhase() !== "active" || popupScrollLocked) return;
+  if (!await current.next() && current === engine && current.getPhase() === "active") {
+    setStatus("Waiting for another post. Try Next again.");
+  }
+}
+
+async function decideOnPost(decision: PostDecision): Promise<void> {
+  const result = await engine?.decide(decision);
+  if (result?.message) {
+    setStatus(isRedesignedHome() ? result.message.replace("Repeat the gesture to continue.", "Try Next again.") : result.message);
+  }
 }
 
 async function runAction(action: AdapterAction, userGesture: boolean): Promise<void> {
