@@ -6,6 +6,13 @@
   body { font: 16px system-ui; margin: 0; }
   main { max-width: 62rem; margin-inline-start: 3rem; }
   [data-testid="primaryColumn"] { max-width: 34rem; }
+  #page-frame { transform: translateZ(0); }
+  #composer { box-sizing: border-box; padding: 16px; border-bottom: 1px solid #ddd; }
+  #composer [contenteditable] { display: block; min-height: 30px; }
+  #composer-tools { display: flex; justify-content: flex-end; }
+  #feed { position: relative; }
+  #feed.virtual { min-height: 5400px; }
+  #feed.virtual > [data-testid="cellInnerDiv"] { position: absolute; inset: 0 0 auto; overflow: hidden; }
   [role="tablist"] { display: flex; align-items: stretch; }
   [role="tab"] { flex: 1; min-height: 2.75rem; border: 0; background: transparent; }
   [role="tab"][aria-selected="true"] { font-weight: bold; border-bottom: 2px solid #5363e6; }
@@ -34,22 +41,29 @@
   <div data-testid="GrokDrawer"><button aria-label="Grok">Grok</button></div>
   <div data-testid="DMDrawer"><button aria-label="Mensajes">Messages</button></div>
 </div>
-<main><section data-testid="primaryColumn">
-  <nav id="feed-switcher" aria-label="Feed navigation"><div role="tablist" aria-label="Home timelines">
+<main><div id="page-frame"><section data-testid="primaryColumn">
+  <div id="feed-header"><nav id="feed-switcher" aria-label="Feed navigation"><div role="tablist" aria-label="Home timelines">
     <button type="button" role="tab" aria-selected="true">For you</button>
     <button type="button" role="tab" aria-selected="false">Following</button>
     <button type="button" role="tab" aria-selected="false">College Football</button>
-  </div><button id="add-feed" type="button">+</button></nav>
+  </div></nav><button id="add-feed" type="button">+</button></div>
+  <div id="composer">
+    <div role="textbox" contenteditable="true" aria-label="What's happening?" data-testid="tweetTextarea_0"></div>
+    <div id="composer-tools"><button type="button" data-testid="tweetButtonInline">Post</button></div>
+  </div>
   <section id="feed" aria-label="Timeline: For you"></section>
-</section></main>
+</section></div></main>
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
   const tablist = document.querySelector('[role="tablist"]');
+  if (query.has('virtual')) main.classList.add('virtual');
   if (query.has('spanish')) {
     tablist.children[0].textContent = 'Para ti';
     tablist.children[1].textContent = 'Siguiendo';
     document.querySelector('[data-testid="AppTabBar_Profile_Link"]').textContent = 'Perfil';
+    document.querySelector('[data-testid="tweetTextarea_0"]').setAttribute("aria-label", "¿Qué está pasando?");
+    document.querySelector('[data-testid="tweetButtonInline"]').textContent = 'Postear';
     document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
   }
   tablist.addEventListener('click', (event) => {
@@ -107,12 +121,20 @@
       action.onclick = () => {
         record(`${query.has('missingFeedback') ? 'mute' : 'not-interested'}:${id}`);
         menu.remove();
-        card.remove();
+        (card.closest('[data-testid="cellInnerDiv"]') ?? card).remove();
       };
       menu.append(action);
       document.body.append(menu);
     });
-    main.append(card);
+    if (query.has('virtual')) {
+      const row = document.createElement('div');
+      row.dataset.testid = 'cellInnerDiv';
+      row.style.transform = `translateY(${((id - 1) % 100) * 370}px)`;
+      row.append(card);
+      main.append(row);
+    } else {
+      main.append(card);
+    }
   }
 
   window.insertPost = insertPost;

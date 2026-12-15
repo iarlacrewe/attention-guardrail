@@ -1602,6 +1602,7 @@ async function runSessionStart(overrides: Partial<SessionConfig>, resumeSnapshot
 
   const localEngine: DeckEngine = new DeckEngine(adapter, dispatcher, dailyLimits, dailyUsage, {
     observeFeed: false,
+    get scrollOnNavigate() { return !isRedesignedHome(); },
     get advanceOnDecision() { return isRedesignedHome() || siteSettings?.requireDecision === true; },
     reconcileOwnership: (snapshot) => claimSessionSnapshot(adapter.id, snapshot.sessionId),
     onComplete: (summary) => {
@@ -1749,6 +1750,7 @@ async function advanceXHome(): Promise<void> {
   const current = engine;
   if (!current || current.getPhase() !== "active" || popupScrollLocked) return;
   if (!await current.next() && current === engine && current.getPhase() === "active") {
+    applyFocusLayer(current.getViewState());
     setStatus("Waiting for another post. Try Next again.");
   }
 }
@@ -1756,6 +1758,7 @@ async function advanceXHome(): Promise<void> {
 async function decideOnPost(decision: PostDecision): Promise<void> {
   const result = await engine?.decide(decision);
   if (result?.message) {
+    if (isRedesignedHome() && result.ok) applyFocusLayer(engine?.getViewState() ?? null);
     setStatus(isRedesignedHome() ? result.message.replace("Repeat the gesture to continue.", "Try Next again.") : result.message);
   }
 }
