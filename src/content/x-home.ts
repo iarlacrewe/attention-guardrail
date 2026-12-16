@@ -1,7 +1,9 @@
 import { detectHomeTab } from "./following-bypass";
 import { X_CARD_SELECTOR } from "@/adapters/x-dom";
+import { readXIcon, replaceIcon } from "./x-icons";
+import { XReaderViewport, X_READER_STYLE } from "./x-reader";
 import { setXUsagePanel, X_USAGE_STYLE } from "./x-usage";
-import { ACTIONS_ATTR, createXPostControls, installXPostMenu, makeXIcon, syncXPostControls, X_POST_CONTROLS_STYLE } from "./x-post-controls";
+import { ACTIONS_ATTR, createXPostControls, installXPostMenu, syncXPostControls, X_POST_CONTROLS_STYLE } from "./x-post-controls";
 
 import type { PostDecision } from "@/types/adapter";
 
@@ -11,8 +13,6 @@ const TABS_ATTR = "data-focusdeck-home-tabs";
 const PRIMARY_ATTR = "data-focusdeck-home-primary";
 const NAV_ATTR = "data-focusdeck-home-nav";
 const HOME_HIDDEN_ATTR = "data-guardrail-home-hidden";
-const ACTIVE_ATTR = "data-focusdeck-home-active";
-const ROW_ATTR = "data-focusdeck-home-row";
 const COMPOSER_SELECTOR = "[data-testid='tweetTextarea_0'], [data-testid='tweetButtonInline']";
 const TAB_BRANCH_ATTR = "data-guardrail-home-tab-branch";
 const TAB_ALLOWED_ATTR = "data-guardrail-home-tab-allowed";
@@ -25,10 +25,6 @@ const POST_TRIGGER_SELECTOR = "[data-testid='SideNav_NewTweet_Button'], [data-te
 const HOME_TAB_SELECTOR = "[role='tab'], [data-slot='xds-tab'], [data-slot='xds-tabs-trigger'], button, a[href], [role='button']";
 const NEW_POSTS_SELECTOR = "[data-testid='pillButton'], [data-testid='newPostsPill'], [data-testid='showMorePosts']";
 const NEW_POSTS_LABEL = /^(?:(?:show|view)\s+(?:[\d,.]+\s+)?(?:(?:new|more)\s+)?posts|mostrar\s+(?:[\d.,]+\s+)?(?:posts|publicaciones|nuevos posts))\b/i;
-const OFFSET_PROPERTY = "--guardrail-post-offset";
-const ROW_OFFSET_PROPERTY = "--guardrail-row-offset";
-const HEIGHT_PROPERTY = "--guardrail-post-height";
-const POST_GAP = 8;
 const NATIVE_ACTION_SELECTOR = "[role='group']:has([data-testid='like'], [data-testid='unlike'], [data-testid='reply'], [data-testid='retweet'], [data-engagement-action])";
 function createSearch(): HTMLElement {
   const search = document.createElement("div");
@@ -41,7 +37,7 @@ function createSearch(): HTMLElement {
   const label = document.createElement("span");
   label.textContent = "Search";
   toggle.setAttribute(NAV_ITEM_ATTR, "");
-  toggle.append(makeXIcon("search"), label);
+  toggle.append(label);
 
   const form = document.createElement("form");
   form.hidden = true;
@@ -78,33 +74,26 @@ function createSearch(): HTMLElement {
   return search;
 }
 let homeActions: HTMLElement | null = null;
+let viewport: XReaderViewport | null = null;
 let homeCard: HTMLElement | null = null;
-let homeRow: HTMLElement | null = null;
-let homeChrome: HTMLElement[] = [];
-let homeResizeObserver: ResizeObserver | null = null;
 let sideNav: HTMLElement | null = null;
 let nativeProfile: HTMLAnchorElement | null = null;
 let activeTabStrip: HTMLElement | null = null;
+let activePrimary: Element | null = null;
 let correctedTab: HTMLElement | null = null;
 let postMenu: ReturnType<typeof installXPostMenu> | null = null;
 
 export const X_HOME_STYLE = `
   ${X_USAGE_STYLE}
   ${X_POST_CONTROLS_STYLE}
+  ${X_READER_STYLE}
   html[${X_LAYOUT_ATTR}] {
     --guardrail-post-width: min(40rem, calc(100vw - 2rem));
-    --guardrail-home-line: color-mix(in srgb, CanvasText 15%, Canvas);
-    --guardrail-home-panel: color-mix(in srgb, CanvasText 3%, Canvas);
+    --guardrail-home-line: color-mix(in srgb, var(--guardrail-native-ink, CanvasText) 15%, var(--guardrail-native-surface, Canvas));
+    --guardrail-home-panel: color-mix(in srgb, var(--guardrail-native-ink, CanvasText) 3%, var(--guardrail-native-surface, Canvas));
     --guardrail-home-footer: 42px;
   }
   html[${X_HOME_ATTR}] { overscroll-behavior: none; }
-  html[${X_LAYOUT_ATTR}] body {
-    background: var(--guardrail-home-panel);
-  }
-  html[${X_HOME_ATTR}][${ACTIVE_ATTR}],
-  html[${X_HOME_ATTR}][${ACTIVE_ATTR}] body {
-    overflow: hidden !important;
-  }
   html[${X_LAYOUT_ATTR}] main {
     display: block !important;
     width: 100% !important;
@@ -145,7 +134,7 @@ export const X_HOME_STYLE = `
     gap: .15rem;
     inset: 1rem auto auto max(.75rem, calc((100vw - 69rem) / 2));
     max-width: calc((100vw - var(--guardrail-post-width)) / 2 - 1.5rem);
-    color: CanvasText;
+    color: var(--guardrail-native-ink, CanvasText);
     z-index: 5;
   }
   html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}] {
@@ -178,7 +167,7 @@ export const X_HOME_STYLE = `
     padding: .45rem;
     border: 1px solid var(--guardrail-home-line);
     border-radius: .75rem;
-    background: Canvas;
+    background: var(--guardrail-native-surface, Canvas);
   }
   html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] input {
     box-sizing: border-box;
@@ -187,11 +176,12 @@ export const X_HOME_STYLE = `
     border-radius: .4rem;
     border: 1px solid var(--guardrail-home-line);
     background: var(--guardrail-home-panel);
-    color: CanvasText;
+    color: var(--guardrail-native-ink, CanvasText);
     font: 400 .875rem/1.25 system-ui, sans-serif;
   }
   @media (max-width: 1080px) {
-    html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}] span { display: none; }
+    html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}]:has(svg) span { display: none; }
+    html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}]:not(:has(svg)) { font-size: .875rem; }
   }
   html[${X_LAYOUT_ATTR}] :is([data-testid*='grok' i][data-testid*='drawer' i], [data-testid*='chat' i][data-testid*='drawer' i],
      [data-testid*='message' i][data-testid*='drawer' i], [data-testid*='dmDrawer' i],
@@ -199,41 +189,12 @@ export const X_HOME_STYLE = `
      [aria-label='Mensajes' i], a[href='/grok'], a[href='/messages']):not([${PRIMARY_ATTR}] *, [role='menu'] *) {
     display: none !important;
   }
-  html[${X_HOME_ATTR}] [data-focusdeck-focused='true'] {
-    border: 1px solid var(--guardrail-home-line);
-    border-radius: 1.25rem 1.25rem 0 0 !important;
-    min-height: 0 !important;
-    box-sizing: border-box;
-    max-height: var(${HEIGHT_PROPERTY}, calc(100dvh - var(--guardrail-home-footer) - 1rem)) !important;
-    translate: 0 var(${OFFSET_PROPERTY}, 0px);
-    z-index: 1;
-    overflow-y: auto !important;
-    overscroll-behavior: contain;
-    box-shadow: 0 10px 36px color-mix(in srgb, CanvasText 9%, transparent) !important;
-  }
-  html[${X_HOME_ATTR}] [${ROW_ATTR}] {
-    translate: 0 var(${ROW_OFFSET_PROPERTY}, 0px);
-    z-index: 1;
-  }
   html[${X_HOME_ATTR}] [data-focusdeck-focused='true'] ${NATIVE_ACTION_SELECTOR} {
     position: absolute !important;
     inset: auto 1rem 0;
     margin: 0 !important;
     height: var(--guardrail-home-footer);
     visibility: hidden !important;
-  }
-  html[${X_HOME_ATTR}] [${ACTIONS_ATTR}] {
-    box-sizing: border-box;
-    min-height: var(--guardrail-home-footer);
-    margin: 0 !important;
-    border: 1px solid var(--guardrail-home-line);
-    border-top: 0;
-    border-radius: 0 0 1.25rem 1.25rem;
-    background: Canvas;
-    color: color-mix(in srgb, CanvasText 58%, Canvas);
-    position: relative;
-    z-index: 1;
-    translate: 0 var(${OFFSET_PROPERTY}, 0px);
   }
   @media (max-width: 860px) {
     html[${X_LAYOUT_ATTR}] [${NAV_ATTR}] {
@@ -248,7 +209,7 @@ export const X_HOME_STYLE = `
 
 export function hasXHomeNavigationMutation(records: MutationRecord[]): boolean {
   const landmarks = `${HEADER_SELECTOR}, ${PROFILE_SELECTOR}, [${TABS_ATTR}], [role='tablist'], ${NEW_POSTS_SELECTOR}`;
-  const isChrome = (node: Element) => !node.closest(X_CARD_SELECTOR) && (
+  const isChrome = (node: Element) => !node.closest(`${X_CARD_SELECTOR}, [${NAV_ATTR}], [${ACTIONS_ATTR}]`) && (
     Boolean(node.closest(landmarks)) ||
     Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.matches(HOME_TAB_SELECTOR))
   );
@@ -281,7 +242,7 @@ function syncSidebar(): void {
     settings.setAttribute("aria-label", "Settings");
     const label = document.createElement("span");
     label.textContent = "Settings";
-    settings.append(makeXIcon("settings", headers[0]?.querySelector("a[href='/settings']")), label);
+    settings.append(label);
     const profile = document.createElement("a");
     profile.setAttribute("data-guardrail-profile", "");
     profile.setAttribute(NAV_ITEM_ATTR, "");
@@ -291,7 +252,7 @@ function syncSidebar(): void {
       event.preventDefault();
       nativeProfile.click();
     });
-    profile.append(makeXIcon("profile"), document.createElement("span"));
+    profile.append(document.createElement("span"));
     sideNav.append(createSearch(), settings, profile);
     document.body.prepend(sideNav);
   }
@@ -304,9 +265,11 @@ function syncSidebar(): void {
   if (profile.getAttribute("aria-label") !== label) profile.setAttribute("aria-label", label);
   const caption = profile.querySelector("span")!;
   if (caption.textContent !== label) caption.textContent = label;
-  const icon = makeXIcon("profile", nativeProfile);
-  const currentIcon = profile.querySelector("svg")!;
-  if (!currentIcon.isEqualNode(icon)) currentIcon.replaceWith(icon);
+  replaceIcon(profile, readXIcon(nativeProfile));
+  const searchSource = headers.map((header) => header.querySelector("a[href='/explore'], a[href='/search'], [data-testid='AppTabBar_Explore_Link']")).find(Boolean);
+  const settingsSource = headers.map((header) => header.querySelector("a[href='/settings'], [data-testid='AppTabBar_Settings_Link']")).find(Boolean);
+  replaceIcon(sideNav.querySelector(`[${SEARCH_ATTR}] > button`)!, readXIcon(searchSource));
+  replaceIcon(sideNav.querySelector("a[href='/settings']")!, readXIcon(settingsSource));
 }
 
 function clearTabStrip(): void {
@@ -362,6 +325,41 @@ function syncHomeTabs(primary: Element): void {
   }
 }
 
+export function isXHomeSurfaceReady(): boolean {
+  return Boolean(activeTabStrip?.isConnected && Array.from(activeTabStrip.querySelectorAll(`[${TAB_ALLOWED_ATTR}]`))
+    .some((tab) => tab.getClientRects().length && getComputedStyle(tab).visibility === "visible"));
+}
+
+function syncNativePalette(primary: Element): void {
+  const root = document.documentElement;
+  const ink = getComputedStyle(primary).color;
+  let surface = "Canvas";
+  for (let node: Element | null = primary; node; node = node.parentElement) {
+    const background = getComputedStyle(node).backgroundColor;
+    if (background === "transparent" || background === "rgba(0, 0, 0, 0)") continue;
+    surface = background;
+    break;
+  }
+  for (const [property, value] of [["--guardrail-native-surface", surface], ["--guardrail-native-ink", ink]]) {
+    if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+  }
+}
+
+function setPrimary(primary: Element | null): void {
+  if (activePrimary && activePrimary !== primary) {
+    activePrimary.removeAttribute(PRIMARY_ATTR);
+    if (!primary) {
+      document.documentElement.style.removeProperty("--guardrail-native-surface");
+      document.documentElement.style.removeProperty("--guardrail-native-ink");
+    }
+  }
+  activePrimary = primary;
+  if (primary) {
+    primary.setAttribute(PRIMARY_ATTR, "");
+    syncNativePalette(primary);
+  }
+}
+
 export function applyXHomeLayout(enabled: boolean, home = false): void {
   const root = document.documentElement;
   if (!home || !enabled) {
@@ -372,6 +370,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   if (!enabled) {
     if (!root.hasAttribute(X_LAYOUT_ATTR)) return;
     root.removeAttribute(X_LAYOUT_ATTR);
+    setPrimary(null);
     setXUsagePanel(null);
     sideNav?.remove();
     sideNav = null;
@@ -385,7 +384,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   const main = document.querySelector("main");
   const primary = document.querySelector("[data-testid='primaryColumn']") ?? main;
   root.setAttribute(X_LAYOUT_ATTR, "");
-  primary?.setAttribute(PRIMARY_ATTR, "");
+  setPrimary(primary);
   setXUsagePanel(primary);
   if (primary || document.querySelector(PROFILE_SELECTOR)) syncSidebar();
 
@@ -397,61 +396,6 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
     const label = (control.getAttribute("aria-label") || control.textContent || "").trim();
     control.toggleAttribute(HOME_HIDDEN_ATTR, NEW_POSTS_LABEL.test(label));
   }
-}
-
-function resetHomeScroll(primary: HTMLElement): void {
-  for (let parent: HTMLElement | null = primary; parent; parent = parent.parentElement) {
-    if (parent.scrollTop) parent.scrollTop = 0;
-  }
-  if (document.scrollingElement?.scrollTop) document.scrollingElement.scrollTop = 0;
-}
-
-function placeAtTop(): void {
-  const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
-  if (!primary || !homeActions?.isConnected) return;
-  resetHomeScroll(primary);
-  const top = homeChrome.reduce((bottom, element) =>
-    element.isConnected ? Math.max(bottom, element.getBoundingClientRect().bottom) : bottom,
-    Math.max(0, primary.getBoundingClientRect().top));
-
-  // Keep native posts in their virtualized rows so X retains its handlers and feed identities.
-  // Offset only the presented row and its footer to the space below X's own header and composer.
-  const footer = homeActions;
-  const align = (element: HTMLElement, y: number, property = OFFSET_PROPERTY) => {
-    const currentOffset = parseFloat(element.style.getPropertyValue(property)) || 0;
-    const naturalTop = element.getBoundingClientRect().top - currentOffset;
-    const offset = Math.round(y - naturalTop);
-    if (offset !== currentOffset) element.style.setProperty(property, `${offset}px`);
-  };
-  if (!homeCard?.isConnected) {
-    align(footer, top + POST_GAP);
-    return;
-  }
-
-  const cardTop = top + POST_GAP;
-  const available = `${Math.max(1, Math.floor(window.innerHeight - cardTop - footer.offsetHeight - POST_GAP))}px`;
-  if (homeCard.style.getPropertyValue(HEIGHT_PROPERTY) !== available) {
-    homeCard.style.setProperty(HEIGHT_PROPERTY, available);
-  }
-  const row = homeRow ?? homeCard;
-  align(row, cardTop + row.getBoundingClientRect().top - homeCard.getBoundingClientRect().top,
-    homeRow ? ROW_OFFSET_PROPERTY : OFFSET_PROPERTY);
-  align(footer, homeCard.getBoundingClientRect().bottom);
-}
-
-function clearPreviousCardStyle(): void {
-  if (!homeCard) return;
-  homeCard.style.removeProperty(OFFSET_PROPERTY);
-  homeCard.style.removeProperty(HEIGHT_PROPERTY);
-  homeRow?.style.removeProperty(ROW_OFFSET_PROPERTY);
-  homeRow?.removeAttribute(ROW_ATTR);
-}
-
-function getNativeRow(card: HTMLElement | null): HTMLElement | null {
-  const row = card?.closest<HTMLElement>("[data-testid='cellInnerDiv']");
-  if (!row || row === card) return null;
-  const posts = Array.from(row.querySelectorAll(X_CARD_SELECTOR));
-  return posts.every((post) => card?.contains(post)) ? row : null;
 }
 
 function getHomeChrome(primary: HTMLElement | null): HTMLElement[] {
@@ -469,69 +413,38 @@ function getHomeChrome(primary: HTMLElement | null): HTMLElement[] {
 }
 
 export function clearXHomeActions(): void {
-  if (!homeActions) return;
-  clearPreviousCardStyle();
   postMenu?.dispose();
   postMenu = null;
+  viewport?.destroy();
+  viewport = null;
   homeCard = null;
-  homeRow = null;
-  homeActions?.remove();
   homeActions = null;
-  homeResizeObserver?.disconnect();
-  homeResizeObserver = null;
-  homeChrome = [];
-  window.removeEventListener("resize", placeAtTop);
-  document.documentElement.removeAttribute(ACTIVE_ATTR);
 }
 
 export function syncXHomeActions(
   card: HTMLElement | null,
+  identity: string,
   onDecision: (decision: PostDecision) => void,
   onNext: () => void,
   onStatus: (message: string) => void
 ): void {
-  if (!homeActions && !card) return;
+  const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
+  if (!primary || (!homeActions && !card)) return;
 
   if (!homeActions) {
     homeActions = createXPostControls(() => homeCard, (decision) => {
       if (decision === "notInterested") postMenu?.close();
       onDecision(decision);
     }, onNext);
+    viewport = new XReaderViewport(homeActions);
   }
   if (homeCard !== card) {
     postMenu?.dispose();
-    postMenu = card ? installXPostMenu(() => homeCard, onStatus) : null;
+    postMenu = card ? installXPostMenu(() => homeCard, onStatus, () => {
+      if (homeActions) syncXPostControls(homeCard, homeActions);
+    }) : null;
   }
-  document.documentElement.setAttribute(ACTIVE_ATTR, "");
-  syncXPostControls(card, homeActions);
-  const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
-  const chrome = getHomeChrome(primary);
-  const row = getNativeRow(card);
-  const changed = homeCard !== card || homeRow !== row || chrome.length !== homeChrome.length ||
-    chrome.some((element, index) => element !== homeChrome[index]);
-  if (homeCard !== card || homeRow !== row) clearPreviousCardStyle();
   homeCard = card;
-  homeRow = row;
-  homeRow?.setAttribute(ROW_ATTR, "");
-  homeChrome = chrome;
-
-  const focused = homeActions.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-  if (card && card.nextElementSibling !== homeActions) {
-    card.after(homeActions);
-  } else if (!card && primary && homeActions.parentElement !== primary) {
-    primary.append(homeActions);
-  }
-
-  if (changed) {
-    if (typeof ResizeObserver !== "undefined") {
-      homeResizeObserver ??= new ResizeObserver(placeAtTop);
-      homeResizeObserver.disconnect();
-      for (const element of [...homeChrome, homeActions, ...(card ? [card] : [])]) {
-        homeResizeObserver.observe(element);
-      }
-    }
-    window.addEventListener("resize", placeAtTop);
-  }
-  placeAtTop();
-  focused?.focus({ preventScroll: true });
+  syncXPostControls(card, homeActions);
+  viewport?.render(primary, card, identity, getHomeChrome(primary));
 }

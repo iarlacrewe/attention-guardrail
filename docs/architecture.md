@@ -1,163 +1,40 @@
-# FocusDeck Architecture (Current)
+# Attention Guardrail architecture
 
-Last updated: 2026-12-10
-
-`/Users/makeavish/FocusDeck/implementation_plan.md` is deprecated. The implementation plan now lives in this document under **Consolidated Implementation Plan**.
-
-## Runtime Component Graph
+Attention Guardrail is a Manifest V3 extension. X renders the posts, videos, composer, and feed. Guardrail decides which Home post can be read, gives it a reading area, and provides a small set of controls around it.
 
 ```mermaid
 flowchart LR
-    User["User"] --> Toolbar["Extension Icon"]
-    Toolbar --> Settings["Options Page"]
-    User --> Overlay["Session Prompt + Action Pill"]
-    Overlay --> CS["Content Script"]
-    BG["MV3 Service Worker"] --> Settings
-    BG --> CS
-    CS --> Engine["Deck Engine"]
-    CS --> XAdapter["X Adapter"]
-    Engine --> Dispatcher["Action Dispatcher (>=1s)"]
-    Engine --> Daily["Daily Counter"]
-    Engine --> Snapshot["Session Snapshot"]
-    Daily -->|record-daily-view| BG
-    Snapshot -->|claim / save-session| BG
-    BG --> LocalStore["storage.local"]
-    LocalStore -.->|storage.onChanged| CS
+    X["Native X DOM"] --> Page["Content script"]
+    Page --> Session["Session engine"]
+    Session --> Worker["Extension service worker"]
+    Worker --> Storage["Chrome storage"]
 ```
 
-## Session-Gated Feed Model
+## Page integration
 
-On supported routes (`x.com` / `twitter.com`):
+| Responsibility | Source | What it does |
+| --- | --- | --- |
+| Identify X posts and actions | `src/adapters/x-dom.ts`, `src/adapters/x-adapter.ts` | Recognizes both supported X markup variants, resolves canonical post IDs, and scopes actions to the primary post instead of a nested quote. |
+| Manage X chrome | `src/content/x-home.ts` | Curates the sidebar and Home tabs and recognizes when the actual Home switcher is visible. |
+| Lay out a focused post | `src/content/x-reader.ts` | Keeps the native post in its existing X row. When X uses a positioned virtual row, projects that row into the reader. Mounts the action bar directly in the document body so a virtual row cannot clip it. |
+| Render actions and metrics | `src/content/x-post-controls.ts`, `src/content/x-icons.ts` | Shows the post's timestamp and available views, renders the toolbar, and delegates trusted user actions to the current native control. Reads geometry, groups, transforms, and paint properties from X's live SVGs using a restricted set of SVG elements and attributes. Uses text when X has no matching SVG. |
+| Coordinate the session | `src/content/index.ts`, `src/core/deck-engine.ts` | Handles session prompts, route changes, identity changes, limits, and progression. One observer gates recycled posts immediately and batches broader reconciliation. |
 
-- Without an active session, feed posts are locked (`data-focusdeck-locked`) and a session-start prompt is shown.
-- With an active/paused session on feed, only the focused post remains visible (`data-focusdeck-focused`) while non-focused posts are hidden (`data-focusdeck-hidden`).
-- If the site setting `bypassFollowingFeed` is enabled and X's selected home tab is `Following`, FocusDeck steps aside: feed locking, post-limit blocking, and daily-limit UI are suppressed until the user returns to a managed feed tab.
-- Fresh sessions initialize focus to the first visible feed post; later viewport changes can re-select the nearest visible post.
-- Promoted/ad units are hidden across supported X/Twitter routes (`data-focusdeck-ad-hidden`), including idle and site-disabled states.
-- If `hideDistractingElements` is enabled, FocusDeck hides non-essential X/Twitter chrome across supported routes while preserving the right-rail Search entry point.
-- During active/paused feed sessions, sidebar modules are hidden on feed routes (`data-focusdeck-hidden-ui`).
-- On detail/thread/media routes, session is paused (`pauseReason=details`) and detail/reply scrolling does not increment feed counters.
-- After a posts-limit completion, FocusDeck enters viewed-only explore mode: viewed posts remain accessible and non-viewed posts are blocked/blurred.
-- In viewed-only explore mode, auxiliary feed-side UI remains visible while blocked posts stay non-interactive.
-- Action pill remains minimal (`Open`, `Save`, `Hide`).
-- A shortcut key FocusDeck handles is stopped before the page sees it, because X binds the same keys (`J`/`K` move X's own post focus).
+The reader leaves post identity, media, and links with X. Tall posts scroll inside the focused post, including with keyboard focus. Resizing or expanding the composer recalculates the reading space. A short window can scroll enough to reach the reader. Changing the focused post clears the old reader styles. On profile, search, and detail pages the reader is removed and the native page scrolls normally. When X changes the URL before replacing the detail DOM, progression waits until the Home switcher is present and visible.
 
-## X Markup
+Like and Dislike use X's native actions and advance after success. Next advances without sending feedback. Bookmark, Repost, and Share delegate to the native controls when present. Changing posts pauses the previous post's media, and a playback guard pauses media that starts inside a gated post. When X leaves the view count out of Home, the Views link opens the original post. The Dislike glyph is learned from X's menu when that native item becomes available.
 
-The adapter recognizes two generations of X's web client.
+## Storage and tracking
 
-- **Rebuilt client (late 2026).** It has no `data-testid` hooks. A post frame has a `link` or `article` role. Its `data-href` contains the post's permalink and supplies its identity. A quoted post is a nested frame (`data-slot='embedded-tweet-frame'`). An ad is a frame whose own links carry X's ad click ID (`twclid`), or that has an `Ad` label link beside its menu button. Save is a toggle under `data-engagement-action='bookmark'` whose `aria-pressed` says whether the post is saved. The post menu is the frame's only menu button outside the action row.
-- **Legacy client.** A post is `article[data-testid='tweet']` inside a `cellInnerDiv` cell, with `promotedIndicator` and `placementTracking` ad markers.
+- **Post allowance.** The engine counts a canonical post once per session. The service worker owns daily allowance and session persistence. It leases sessions to a specific tab and document, and serializes the reservation, commit, and acknowledgement of a view. This protects the cap against simultaneous tabs and lets a charged post be recovered after an interrupted presentation.
+- **Activity.** The service worker uses Chrome tab, window focus, and idle events to track active X time and checkpoints it with an alarm. It groups activity into local 15-minute intervals and records blocked visits by domain. Earlier hourly records still load. Settings reads the history for charts, and the usage panel asks for current visit and calendar-week totals.
+- **Site blocking.** Chrome declarative rules redirect top-level navigations for domains the user grants and adds. The extension's local blocked page reports attempts, which the worker deduplicates by tab and document.
+- **Privacy.** Settings, limits, and activity stay in the browser profile. Session leases and ownership use session storage. X processes native actions. The extension adds no analytics backend.
 
-The rebuilt feed is a virtual list that keeps a row's last height when the row measures zero. A hidden ad frame therefore collapses to 1px instead of `display: none`, so the rows below close the gap.
+## Verification and delivery
 
-## State Machine
+Run `npm run typecheck`, `npm test`, and `npm run release:chrome`. The Chromium suite installs the built Manifest V3 extension and uses deterministic fixtures for X's supported DOM variants. It checks short and tall posts, virtual rows, DOM remounts, explicit actions, playback, quota recovery, and activity settings. GitHub Actions packages verified default-branch builds. Store upload is a separate step gated by version tags and configuration. See [Chrome releases](chrome-releases.md).
 
-```mermaid
-stateDiagram-v2
-    [*] --> Idle
-    Idle --> Prompting: Feed detected
-    Prompting --> Active: Start session
-    Active --> Paused: Detail route
-    Active --> Paused: Leave feed route
-    Paused --> Active: Resume
-    Active --> Completed: Session limit reached
-    Completed --> Idle: Stop/close
-```
+The fixtures can prove layout and extension behavior against the modeled DOM. A signed-in desktop Chrome smoke test is still needed for X rollout variants and live native menu behavior.
 
-## Route Handling
-
-Route transitions are detected with:
-
-- `history.pushState` wrapper
-- `history.replaceState` wrapper
-- `popstate` listener
-- interval fallback watcher (220ms) for route changes that bypass history hooks
-
-Policy:
-
-- Feed -> Detail: pause session and suspend counters.
-- Feed (`For you`) -> Feed (`Following` with bypass enabled): pause active session as `followingBypass` and remove blocking UI.
-- Feed (`Following` with bypass enabled) -> Feed (`For you`): restore the paused session or re-show the daily-limit modal, depending on prior state.
-- Detail -> Feed: resume automatically and restore last focused post when possible.
-- Feed -> Non-feed route: pause quietly and dismiss blocking modals (scroll lock is released).
-- No session on feed: keep feed locked until a new session starts.
-- Start-session and daily-limit modals are blocking and lock page scroll while visible.
-- Daily limit modal `Close tab` action sends a message to service worker to close the active tab.
-- `Open` action sends `focusdeck:open-background-tab`; service worker opens an inactive tab (same window when available).
-
-## Counting Rules
-
-- Post views increment only when focus advances to a new progress key during active feed sessions.
-- Reply/detail thread scrolling does not contribute.
-- Repeated cards with the same canonical status ID count once per session. Different status IDs in a thread count separately; no reliable shared root is derived from feed markup.
-- Total daily post limit is enforced with local-midnight reset.
-- Session post-limit options are capped by remaining total daily posts when the daily cap is enabled.
-
-## Cross-Tab State
-
-- Daily usage is owned by the service worker. Tabs reserve views, then atomically commit usage and session progress by session ID and progress key before exposure. Cancelled requests release reservations or undo unapplied commits; unacknowledged commits remain presentable on recovery even at the cap, and are acknowledged after showing without another charge. The recovered post remains readable while new progress stays blocked; leaving or stopping ends this presentation exception.
-- Tabs watch `storage.onChanged` for usage and limit changes, so Settings edits, usage resets, and other tabs' views apply immediately. Tabs also refresh at local midnight and on activation.
-- Durable snapshots live in `focusdeck:session-snapshots`, keyed by session ID. Tab leases and document owner tokens live in `storage.session`, so browser restarts cannot reuse numeric tab ownership. Loading provisionally suspends ownership; surviving documents reclaim only their unadopted session before progressing. Discard or document replacement revokes ownership without deleting progress. Uncommitted reservations expire after 30 seconds; current requests retry once with a fresh reservation. A tab can only save or clear its leased session.
-- A new feed tab claims a snapshot only when its original document no longer owns it, so closing a tab mid-session still resumes in the next one. After a browser restart, unleased snapshots remain recoverable. Legacy migration writes the destination and marker before removing the old key.
-
-### Known limitations
-
-- At the daily cap, a post that was charged but not yet shown when its tab closed is recovered only if it's in the first feed scan; one that loads later stays hidden.
-- If several charged posts are waiting to be shown at the cap, recovery shows only the first.
-- X's rebuilt client changes the URL before it renders the page for it. A session resuming from a post page can focus, and count, one of that page's replies before the feed is back.
-- An ad with no outbound link is recognized only by its English `Ad` label.
-
-## Action Safety Model
-
-- `Open`, `Save`, and `Hide` require explicit user gesture.
-- `Save` and `Hide` execute through centralized dispatcher with 1-second minimum interval.
-- No background automation or bulk actions.
-- Fallback assist mode is used when native selectors drift.
-
-## Consolidated Implementation Plan
-
-This section replaces the standalone `implementation_plan.md`.
-
-### Product Contract
-
-- Keep native X post UI; do not re-render cards.
-- Gate feed access behind explicit session start.
-- Keep only one focused post visible during active/paused feed sessions.
-- Require explicit user gestures for native actions.
-- Keep telemetry local-only.
-- Keep action pill minimal (`Open`, `Save`, `Hide`).
-
-### Source Layout
-
-- `src/content/index.ts`: runtime orchestration, route handling, feed lock/focus layer application
-- `src/core/deck-engine.ts`: session state, focus progression, counting, limit checks
-- `src/adapters/x-adapter.ts`: X-specific selectors and native action execution
-- `src/adapters/x-dom.ts`: shared X card selectors for both clients, ad detection, and feed-mutation filtering
-- `src/content/overlay/*`: prompt, top-dock action pill, daily limit modal
-- `src/settings/*`: options UI (theme, distraction filter, total daily limit, Following bypass)
-- `src/content/following-bypass.ts`: Following-tab detection and bypass policy helpers
-- `src/background/service-worker.ts`: storage/message API, daily-usage writes, toolbar -> options routing, background-tab open/close actions
-- `src/background/session-store.ts`: per-tab session snapshot ownership and closed-tab recovery
-- `src/shared/runtime-state.ts`: content-script client for worker-owned daily usage and session snapshots
-
-### Build and Compatibility
-
-- TypeScript + Vite multi-build
-- Chrome target: `dist/chrome`
-- Firefox target: `dist/firefox`
-- `npm run pack` produces Chrome, Firefox, and source release ZIPs in `release/`
-- Promise-based `browser.*` via `webextension-polyfill`
-
-### Cleanup Status
-
-- Toolbar click opens settings page directly.
-- Docs are aligned with shipped behavior and deprecated-option removals.
-- Codebase should stay free of unused constants/modules.
-- Session-start reliability on slow-loading feed routes is maintained by retry/lazy-load handling.
-
-### Next Steps
-
-1. Add integration smoke tests around route transitions and counting guards.
-2. Add settings E2E checks for theme and total daily limit persistence.
-3. When enabling non-X adapters, expand manifest host permissions and add per-site QA.
+At the daily limit, automatic recovery can present the first committed post that is available on the initial feed scan. A post that X has yet to load can remain hidden until the allowance resets.

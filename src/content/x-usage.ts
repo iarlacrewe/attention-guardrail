@@ -34,8 +34,8 @@ export const X_USAGE_STYLE = `
     padding: 1rem;
     border: 1px solid var(--guardrail-home-line);
     border-radius: 1.1rem;
-    background: Canvas;
-    color: CanvasText;
+    background: var(--guardrail-native-surface, Canvas);
+    color: var(--guardrail-native-ink, CanvasText);
   }
   [${PANEL_ATTR}] dl { margin: 0; display: grid; gap: .8rem; }
   [${PANEL_ATTR}] dl > div { display: grid; gap: .15rem; }
@@ -131,7 +131,7 @@ export function setXUsagePanel(primary: Element | null): void {
     panel.append(list);
     timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      if (performance.now() - requestedAt >= 4800) void updateTime();
+      if (document.hasFocus() && performance.now() - requestedAt >= 4800) void updateTime();
       render();
     }, 1000);
     document.addEventListener("visibilitychange", onVisibility);

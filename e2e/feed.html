@@ -22,6 +22,7 @@
   #feed-switcher [role="tablist"] { flex: 1; }
   #drawers { position: fixed; bottom: 12px; right: 12px; display: grid; gap: 8px; }
   #drawers button { width: 54px; height: 54px; }
+  .native-glyph { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
   .large-media { height: 950px; background: #c6d3ef; }
   article { box-sizing: border-box; min-height: 255px; padding: 1.25rem; border: 1px solid gray; background: white; }
   [role="group"] { margin-top: 1.5rem; }
@@ -41,14 +42,17 @@
   [role="menuitem"] { display: flex; align-items: center; width: 100%; padding: .65rem 1rem; color: inherit; background: transparent; border: 0; font: inherit; text-align: start; }
   [data-testid="caret"], [data-slot="post-menu-trigger"] { position: absolute; inset: 1rem 1rem auto auto; border: 0; background: transparent; color: inherit; cursor: pointer; font-weight: 700; }
   #new-posts { position: absolute; inset: 136px auto auto 40%; z-index: 4; }
-  :root.dark { color-scheme: dark; }
+  :root.dark { color-scheme: light; }
+  .dark body { background: #000; color: #e7e9ea; }
   .dark article { background: #000; }
 </style>
 <header role="banner"><nav aria-label="Primary">
   <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
+  <a href="/explore" aria-label="Explore"><svg viewBox="0 0 24 24"><path d="M14 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>Explore</a>
+  <a href="/settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z"/></svg>Settings</a>
   <a href="/notifications">Notifications</a>
   <a href="/messages">Chats</a>
-  <a href="/founder" data-testid="AppTabBar_Profile_Link">Profile</a>
+  <a href="/founder" data-testid="AppTabBar_Profile_Link"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/></svg>Profile</a>
   <a href="/compose/post" data-testid="SideNav_NewTweet_Button">Post</a>
 </nav></header>
 <aside data-testid="sidebarColumn">Trending politics</aside>
@@ -97,7 +101,7 @@
   if (query.has('spanish')) {
     tablist.children[0].textContent = 'Para ti';
     tablist.children[1].textContent = 'Siguiendo';
-    document.querySelector('[data-testid="AppTabBar_Profile_Link"]').textContent = 'Perfil';
+    document.querySelector('[data-testid="AppTabBar_Profile_Link"]').lastChild.textContent = 'Perfil';
     document.querySelector('[data-testid="tweetTextarea_0"]').setAttribute("aria-label", "¿Qué está pasando?");
     document.querySelector('[data-testid="tweetButtonInline"]').textContent = 'Postear';
     document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
@@ -153,6 +157,8 @@
     sidebar.innerHTML = `
       <nav aria-label="Principal">
         <a href="/founder" data-slot="profile-link">${icon('M4 6h16v12H4z')}<span>Perfil</span></a>
+        <a href="/explore" aria-label="Explore">${icon('M4 6h16v12H4z')}</a>
+        <a href="/settings" aria-label="Settings">${icon('M4 6h16v12H4z')}</a>
         <a href="/notifications">Notifications</a>
       </nav>
       <a id="native-compose-copy" href="/compose/post"><span>Post</span></a>
@@ -186,13 +192,13 @@
       <div data-testid="User-Name"><a href="/founder">Founder</a></div>
       <a href="/founder/status/${id}"><time datetime="2026-12-14T12:00:00Z">Today</time></a>
       <div data-testid="tweetText">Post ${id}</div>
-      ${id === 101 && query.has('tall') ? '<div class="large-media" aria-label="Tall post media"></div>' : ''}
+      ${query.has('tall') ? '<div class="large-media" aria-label="Tall post media"></div><p class="post-end">End of the post</p>' : ''}
       <button type="button" aria-label="More" ${frame ? 'aria-haspopup="menu" data-slot="post-menu-trigger"' : 'data-testid="caret"'}>⋯</button>
       <div role="group" class="native-engagement" aria-label="${query.has('aggregateViews') ? '24 Likes. 12.345 Visualizaciones' : 'Native engagement'}">
         <button type="button" data-testid="reply">Reply</button>
         <button type="button" ${frame ? 'data-engagement-action="retweet"' : 'data-testid="retweet"'} aria-label="Repost">${icon(repostIcon)}12</button><div ${frame ? 'data-engagement-action="like"' : ''}>
         ${query.has('missingLike') && id === 101 ? '' : `<button type="button" ${frame ? '' : `data-testid="${liked ? 'unlike' : 'like'}"`}
-          aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}">24</button>`}
+          aria-label="${liked ? 'Unlike' : 'Like'}" aria-pressed="${liked}"><svg viewBox="0 0 24 24"><g transform="translate(1 2)"><path class="native-glyph" d="M3 8c0-4 6-4 8-1 2-3 8-3 8 1 0 3-3 6-8 10-5-4-8-7-8-10z"/></g></svg>24</button>`}
       </div>
       ${query.has('aggregateViews') || query.has('missingViews') ? '' : `<a href="/founder/status/${id}/analytics" aria-label="Views">340</a>`}
       <button type="button" data-testid="bookmark" aria-label="Bookmark" aria-pressed="false">${icon(bookmarkIcon)}16</button>
@@ -262,10 +268,12 @@
         menu.remove();
         if (!query.has('missingFeedback')) (card.closest('[data-testid="cellInnerDiv"]') ?? card).remove();
       });
+      if (!query.has('missingFeedback')) menu.lastElementChild.insertAdjacentHTML('afterbegin', icon('M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z'));
     });
     if (query.has('virtual')) {
       const row = document.createElement('div');
       row.dataset.testid = 'cellInnerDiv';
+      if (query.has('clipped')) row.style.height = '150px';
       row.style.transform = `translateY(${((id - 1) % 100) * 370}px)`;
       row.append(card);
       main.append(row);
@@ -275,6 +283,16 @@
   }
 
   window.insertPost = insertPost;
+  window.remountCard = (id) => {
+    const card = document.getElementById('post-' + id);
+    card.replaceWith(card.cloneNode(true));
+  };
+  window.completeHomeTransition = () => {
+    main.replaceChildren();
+    insertPost(101);
+    insertPost(102);
+    renderRoute();
+  };
   const count = query.has('short') ? 1 : 14;
   for (let i = 0; i < count; i++) insertPost(101 + i);
 </script>

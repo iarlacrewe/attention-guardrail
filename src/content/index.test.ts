@@ -83,6 +83,10 @@ vi.mock("@/adapters/x-adapter", () => ({ XAdapter: class {
   getPostMeta = () => null;
   focusItem = () => undefined;
 } }));
+vi.mock("@/content/x-home", async (original) => ({
+  ...await original<typeof import("@/content/x-home")>(),
+  isXHomeSurfaceReady: () => true
+}));
 vi.mock("@/content/following-bypass", () => ({
   isFollowingBypassActive: (_settings: unknown, feed: boolean) => feed && state.following,
   shouldPauseFollowingBypass: (phase: string) => phase === "active",
