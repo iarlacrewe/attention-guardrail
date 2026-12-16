@@ -70,6 +70,7 @@ export class XReaderViewport {
   };
   private requestedFrame = 0;
   private observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => this.schedule());
+  private placementObserver = new MutationObserver(() => this.schedule());
 
   constructor(private readonly footer: HTMLElement) {
     document.body.append(footer);
@@ -102,8 +103,13 @@ export class XReaderViewport {
     this.header = header;
     if (layoutChanged) {
       this.observer?.disconnect();
+      this.placementObserver.disconnect();
       for (const node of new Set([column, this.footer, ...header, ...(carrier ? [carrier] : []), ...(card ? [card] : [])])) {
         this.observer?.observe(node);
+      }
+      // Virtualizers can change row position without resizing it or replacing any DOM.
+      for (let node: HTMLElement | null = card; node && node !== document.body; node = node.parentElement) {
+        this.placementObserver.observe(node, { attributes: true, attributeFilter: ["style", "class"] });
       }
     }
     this.layout();
@@ -113,6 +119,7 @@ export class XReaderViewport {
   destroy(): void {
     this.releaseCard();
     this.observer?.disconnect();
+    this.placementObserver.disconnect();
     if (this.requestedFrame) window.cancelAnimationFrame(this.requestedFrame);
     window.removeEventListener("resize", this.schedule);
     window.removeEventListener("scroll", this.schedule);

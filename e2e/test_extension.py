@@ -509,6 +509,8 @@ class ExtensionTest(unittest.TestCase):
         self.page.evaluate("remountCard(101)")
         self.focused(101)
         expect(end).to_be_in_viewport(ratio=1)
+        post.evaluate("card => card.parentElement.style.transform = 'translateY(2200px)'")
+        expect(end).to_be_in_viewport(ratio=1)
         self.assertEqual(self.page.evaluate("window.scrollY"), 0)
         self.action("Next")
         self.focused(102)
