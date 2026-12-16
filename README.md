@@ -43,6 +43,8 @@ npm run test:e2e
 
 The browser tests load `dist/chrome` into an isolated Chromium profile. All X requests are intercepted by a local test fixture. They exercise the keyboard, trackpad wheel events, native control selection, unavailable actions, and daily limits without touching a real account. `CHROME_EXECUTABLE` can point at an installed Chrome for Testing binary.
 
+Run the [signed-in X smoke test](docs/chrome-releases.md#validate-a-candidate-on-signed-in-x) before handing off a Chrome build for install. The fixtures cannot detect changes to the live X client.
+
 When Chrome cannot launch, `FEED_BROWSER=firefox-fixture npm run test:e2e` runs the same behavioral scenarios against the built scripts in Firefox, with Chrome messaging and storage emulated. Install that browser with `python3 -m playwright install firefox` first. This mode exercises real browser rendering and trusted inputs, while Chromium verifies loading the Manifest V3 extension itself.
 
 Based on [FocusDeck](https://github.com/makeavish/FocusDeck) at revision `526db0db9fba4b29518bdfabc663c56f4eb54ef5`. The upstream MIT license is included in `LICENSE`.
