@@ -150,7 +150,7 @@ class FixtureElement {
   removeEventListener() {}
 }
 class FixtureMedia extends FixtureElement {
-  tagName = "VIDEO";
+  override tagName = "VIDEO";
   preload = "metadata";
   playsInline = false;
   ended = false;

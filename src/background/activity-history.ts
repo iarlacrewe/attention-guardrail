@@ -62,9 +62,9 @@ async function activeXTab(): Promise<number | undefined> {
     browserApi.windows.getLastFocused().catch(() => null),
     browserApi.idle.queryState(IDLE_SECONDS)
   ]);
-  if (!window?.focused || window.incognito || typeof window.id !== "number" || idle !== "active") return;
+  if (!window?.focused || window.incognito || typeof window.id !== "number" || idle !== "active") return undefined;
   const [tab] = await browserApi.tabs.query({ windowId: window.id, active: true });
-  if (tab && !tab.incognito && isXPage(tab.pendingUrl ?? tab.url)) return tab.id;
+  return tab && !tab.incognito && isXPage(tab.pendingUrl ?? tab.url) ? tab.id : undefined;
 }
 
 function closeTimeSegment(state: ActivityHistory, at: number): void {

@@ -94,23 +94,23 @@ class CardFixture {
   }
 }
 class LinkFixture extends CardFixture {
-  tag = "a";
+  override tag = "a";
   body = false;
   constructor(readonly owner: CardFixture, readonly href: string, readonly time = false, secondary = false) {
     super();
     this.secondary = secondary;
     this.textContent = "";
   }
-  closest(selector: string): CardFixture | null {
+  override closest(selector: string): CardFixture | null {
     if (selector.includes("quoteTweet") && this.secondary) return this;
     if (selector.includes("tweetText") && this.body) return this;
     if (selector.includes("article")) return this.owner;
     return null;
   }
-  querySelector(selector: string): unknown { return selector === "time" && this.time ? {} : null; }
+  override querySelector(selector: string): unknown { return selector === "time" && this.time ? {} : null; }
 }
 class ButtonFixture extends LinkFixture {
-  tag = "button";
+  override tag = "button";
   click = vi.fn();
 }
 function card(status: string, fallback = false): CardFixture {
