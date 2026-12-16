@@ -20,15 +20,11 @@ const SHORTCUTS: [readonly string[], Exclude<keyof KeyboardHandlers, "isActive" 
   [KEY_BINDINGS.openPost, "onOpenPost"]
 ];
 
-// True where the page needs the key itself: a text field, or one of X's open menus or dialogs.
 export function ownsKeys(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
+  if (!(target instanceof Element)) return false;
 
-  const tagName = target.tagName.toLowerCase();
-  return target.isContentEditable || tagName === "input" || tagName === "textarea" || tagName === "select" ||
-    Boolean(target.closest("[role='menu'], [role='dialog']"));
+  return Boolean(target.closest("input, textarea, select, [role='menu'], [role='dialog']")) ||
+    (target instanceof HTMLElement && target.isContentEditable);
 }
 
 export function installKeyboardShortcuts(handlers: KeyboardHandlers): () => void {
@@ -36,7 +32,6 @@ export function installKeyboardShortcuts(handlers: KeyboardHandlers): () => void
     if (event.isTrusted === false || handlers.isActive?.() === false) {
       return;
     }
-    // Events from the overlay's shadow root are retargeted to its host, so read the real origin.
     const origin = event.composedPath()[0] ?? event.target;
     if (ownsKeys(origin) || event.metaKey || event.ctrlKey || event.altKey) {
       return;
