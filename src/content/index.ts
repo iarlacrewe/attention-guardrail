@@ -2,7 +2,6 @@ import { XAdapter } from "@/adapters/x-adapter";
 import {
   getXMutationCards, hasXFeedMutation, isXAdUnit, X_CARD_SELECTOR, X_FEED_MUTATION_ATTRIBUTES, X_FRAME_CARD_SELECTOR
 } from "@/adapters/x-dom";
-import { AdapterRegistry } from "@/core/adapter-registry";
 import { ActionDispatcher } from "@/core/action-dispatcher";
 import { isDailyLimitReached, millisecondsUntilMidnight } from "@/core/daily-counter";
 import { DeckEngine, type DeckViewState } from "@/core/deck-engine";
@@ -36,11 +35,8 @@ import type { AdapterAction, PostDecision, PostHandle } from "@/types/adapter";
 import type { DailyContext, RuntimeMessage, RuntimeResponse, SiteSettings } from "@/types/messages";
 import type { DailyUsage, SessionConfig, SessionSnapshot } from "@/types/session";
 
-const registry = new AdapterRegistry();
 const xAdapter = new XAdapter();
-registry.register(xAdapter);
-
-const adapter = registry.resolve(window.location.href);
+const adapter = xAdapter.isSupportedUrl(window.location.href) ? xAdapter : null;
 
 const FOCUS_STYLE_ID = "focusdeck-native-layer-style";
 const dispatcher = new ActionDispatcher();
