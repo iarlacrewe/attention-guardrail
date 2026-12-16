@@ -86,21 +86,20 @@ function wait(ms: number): Promise<void> {
   });
 }
 
-async function openSettingsPage(): Promise<void> {
+async function requestFeedCommand(type: "focusdeck:open-settings" | "focusdeck:close-tab"): Promise<boolean> {
   try {
-    const response = (await browserApi.runtime.sendMessage({
-      type: "focusdeck:open-settings"
-    })) as RuntimeResponse | undefined;
-    if (response?.ok) {
-      return;
-    }
+    const response = await browserApi.runtime.sendMessage({ type }) as RuntimeResponse | undefined;
+    return response?.ok === true;
   } catch {
-    // fallback handled below
+    return false;
   }
+}
+
+async function openSettingsPage(): Promise<void> {
+  if (await requestFeedCommand("focusdeck:open-settings")) return;
 
   try {
     await browserApi.runtime.openOptionsPage();
-    return;
   } catch {
     const url = browserApi.runtime.getURL("settings/settings.html");
     window.open(url, "_blank", "noopener,noreferrer");
@@ -108,17 +107,7 @@ async function openSettingsPage(): Promise<void> {
 }
 
 async function closeFeedTab(): Promise<void> {
-  try {
-    const response = (await browserApi.runtime.sendMessage({
-      type: "focusdeck:close-tab"
-    })) as RuntimeResponse | undefined;
-
-    if (response?.ok) {
-      return;
-    }
-  } catch {
-    // fallback handled below
-  }
+  if (await requestFeedCommand("focusdeck:close-tab")) return;
 
   await stopSession();
   setStatus("Couldn't close this tab. Session stopped instead.");
