@@ -1,3 +1,5 @@
+import notInterestedSvg from "./assets/x-not-interested.svg?raw";
+
 const SVG = "http://www.w3.org/2000/svg";
 const SHAPES = new Set(["path", "circle", "ellipse", "rect", "line", "polyline", "polygon"]);
 const GEOMETRY = ["d", "transform", "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "points", "x1", "x2", "y1", "y2"];
@@ -52,6 +54,11 @@ export function replaceIcon(control: Element, next: SVGSVGElement | null): void 
   if (!next) previous?.remove();
   else if (!previous) control.prepend(next);
   else if (!previous.isEqualNode(next)) previous.replaceWith(next);
+}
+
+export function createDislikeIcon(): SVGSVGElement {
+  const svg = new DOMParser().parseFromString(notInterestedSvg, "image/svg+xml");
+  return document.importNode(svg.querySelector("svg")!, true);
 }
 
 export function createNextIcon(): SVGSVGElement {

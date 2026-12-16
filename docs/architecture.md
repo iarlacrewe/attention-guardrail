@@ -22,7 +22,7 @@ flowchart LR
 
 The reader leaves post identity, media, and links with X. Tall posts scroll inside the focused post, including with keyboard focus. Resizing or expanding the composer recalculates the reading space. A short window can scroll enough to reach the reader. Changing the focused post clears the old reader styles. On profile, search, and detail pages the reader is removed and the native page scrolls normally. When X changes the URL before replacing the detail DOM, progression waits until the Home switcher is present and visible.
 
-Like and Dislike use X's native actions and advance after success. Next advances without sending feedback. Bookmark, Repost, and Share delegate to the native controls when present. Changing posts pauses the previous post's media, and a playback guard pauses media that starts inside a gated post. When X leaves the view count out of Home, the Views link opens the original post. The Dislike glyph is learned from X's menu when that native item becomes available.
+Like and Dislike use X's native actions and advance after success. Next advances without sending feedback. Bookmark, Repost, and Share delegate to the native controls when present. Changing posts pauses the previous post's media, and a playback guard pauses media that starts inside a gated post. When X leaves the view count out of Home, the Views link opens the original post. The Dislike glyph is bundled so it's available before X renders the native menu.
 
 ## Storage and tracking
 

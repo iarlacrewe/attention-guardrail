@@ -440,9 +440,7 @@ export function syncXHomeActions(
   }
   if (homeCard !== card) {
     postMenu?.dispose();
-    postMenu = card ? installXPostMenu(() => homeCard, onStatus, () => {
-      if (homeActions) syncXPostControls(homeCard, homeActions);
-    }) : null;
+    postMenu = card ? installXPostMenu(() => homeCard, onStatus) : null;
   }
   homeCard = card;
   syncXPostControls(card, homeActions);
