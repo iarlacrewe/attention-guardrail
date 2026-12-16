@@ -54,7 +54,7 @@ const draft: DraftState = {
   sharedDailyLimit: DEFAULT_DAILY_LIMITS.global.maxPosts
 };
 
-let savedDailyLimits: DailyLimitsConfig | null = null;
+let dailyLimitEdited = false;
 let todayUsage: DailyUsage | null = null;
 let dirty = false;
 let draftRevision = 0;
@@ -146,37 +146,25 @@ function renderDraftToForm(): void {
   sizeLimitInput();
 }
 
-function normalizeDailyLimits(limits: DailyLimitsConfig | null | undefined): DailyLimitsConfig {
-  return {
-    global: {
-      maxPosts: Math.max(0, Math.floor(limits?.global.maxPosts || 0))
-    },
-    perSite: { ...limits?.perSite }
-  };
-}
-
-function readDailyLimitPayload(baseLimits: DailyLimitsConfig | null | undefined, savedDraft: DraftState): DailyLimitsConfig {
-  const normalized = normalizeDailyLimits(baseLimits);
-  return {
-    global: {
-      maxPosts: savedDraft.sharedDailyLimit
-    },
-    perSite: { ...normalized.perSite }
-  };
-}
-
 async function applyAllChanges(): Promise<void> {
   if (saveInFlight) {
     return;
   }
   syncDraftFromForm();
   const savedDraft = { ...draft };
+  const savesDailyLimit = dailyLimitEdited;
   const revision = draftRevision;
   saveInFlight = true;
   try {
     const existingLimitsRes = await send<DailyLimitsConfig>({ type: "focusdeck:get-daily-limits" });
-    const baseLimits = existingLimitsRes.ok && existingLimitsRes.data ? existingLimitsRes.data : savedDailyLimits;
-    const dailyLimitPayload = readDailyLimitPayload(baseLimits, savedDraft);
+    if (!existingLimitsRes.ok || !existingLimitsRes.data) {
+      setStatus(existingLimitsRes.error ?? "Couldn't load the daily limit. Try saving again.");
+      return;
+    }
+    const dailyLimitPayload: DailyLimitsConfig = {
+      global: { maxPosts: savesDailyLimit ? savedDraft.sharedDailyLimit : existingLimitsRes.data.global.maxPosts },
+      perSite: existingLimitsRes.data.perSite
+    };
     const [configRes, limitsRes] = await Promise.all([
       send<SessionConfig>({
         type: "focusdeck:set-config",
@@ -198,12 +186,12 @@ async function applyAllChanges(): Promise<void> {
       return;
     }
 
-    if (limitsRes.data) {
-      savedDailyLimits = normalizeDailyLimits(limitsRes.data);
-    }
-
     cacheThemeMode(savedDraft.themeMode);
     if (revision === draftRevision) {
+      dailyLimitEdited = false;
+      draft.sharedDailyLimit = limitsRes.data?.global.maxPosts ?? dailyLimitPayload.global.maxPosts;
+      renderDraftToForm();
+      renderUsage();
       setDirty(false);
       setStatus("Changes saved");
     } else {
@@ -228,8 +216,7 @@ async function loadData(): Promise<void> {
   }
 
   if (limitsRes.ok && limitsRes.data) {
-    savedDailyLimits = normalizeDailyLimits(limitsRes.data);
-    draft.sharedDailyLimit = savedDailyLimits.global.maxPosts;
+    draft.sharedDailyLimit = limitsRes.data.global.maxPosts;
   }
 
   renderDraftToForm();
@@ -250,6 +237,7 @@ for (const input of themeInputs) {
 }
 
 sharedDailyLimit.addEventListener("input", () => {
+  dailyLimitEdited = true;
   sizeLimitInput();
   draft.sharedDailyLimit = toInt(sharedDailyLimit.value, 0);
   renderUsage();
@@ -257,6 +245,7 @@ sharedDailyLimit.addEventListener("input", () => {
 });
 
 sharedDailyLimit.addEventListener("change", () => {
+  dailyLimitEdited = true;
   sharedDailyLimit.value = String(toInt(sharedDailyLimit.value, 0));
   sizeLimitInput();
   draft.sharedDailyLimit = toInt(sharedDailyLimit.value, 0);
@@ -269,6 +258,7 @@ applyChanges.addEventListener("click", () => {
 });
 
 resetDefaults.addEventListener("click", () => {
+  dailyLimitEdited = true;
   draft.themeMode = "system";
   draft.sharedDailyLimit = DEFAULT_DAILY_LIMITS.global.maxPosts;
   renderDraftToForm();

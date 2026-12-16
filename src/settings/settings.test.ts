@@ -97,6 +97,28 @@ describe("settings save draft isolation", () => {
     expect(elements["#applyChanges"].disabled).toBe(true);
   });
 
+  it("keeps existing post limits when a theme save cannot read them at first", async () => {
+    const latest = { global: { maxPosts: 60 }, perSite: { x: { maxPosts: 3 } } };
+    mocks.send.mockRejectedValueOnce(new Error("The message port closed."));
+    chooseTheme("light");
+    elements["#applyChanges"].emit("click");
+    await settle();
+
+    expect(elements["#status"].textContent).toBe("Couldn't load the daily limit. Try saving again.");
+    expect(elements["#applyChanges"].disabled).toBe(false);
+    expect(mocks.send.mock.calls.some(([message]) => message.type.startsWith("focusdeck:set-"))).toBe(false);
+
+    mocks.send.mockResolvedValueOnce({ ok: true, data: latest });
+    elements["#applyChanges"].emit("click");
+    await settle();
+    finishSave({ ok: true });
+    await settle();
+
+    expect(mocks.send).toHaveBeenCalledWith({ type: "focusdeck:set-daily-limits", payload: latest });
+    expect(elements["#sharedDailyLimit"].value).toBe("60");
+    expect(elements["#status"].textContent).toBe("Changes saved");
+  });
+
   it("clears dirty state only for an unchanged saved revision", async () => {
     chooseTheme("light");
     elements["#applyChanges"].emit("click");
