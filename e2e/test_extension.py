@@ -282,6 +282,8 @@ class ExtensionTest(unittest.TestCase):
         self.focused(101)
         self.assertEqual(self.audit(), ["views:101", "repost-menu:101", "bookmark:101", "unbookmark:101"])
         self.assert_home_geometry(self.page.locator("#post-101"))
+        expect(self.page.locator("[data-focusdeck-home-actions]")).to_have_css("background-color", "rgb(0, 0, 0)")
+        expect(self.page.locator("#post-101")).to_have_css("box-shadow", "none")
         self.capture_home("x-home-dark-engagement")
 
     def test_rebuilt_post_reads_views_from_engagement_metadata(self):
@@ -496,6 +498,8 @@ class ExtensionTest(unittest.TestCase):
         self.start("?virtual&tall&clipped")
         post = self.page.locator("#post-101")
         post.focus()
+        self.page.keyboard.press("ArrowDown")
+        self.page.wait_for_function("document.getElementById('post-101').scrollTop > 0")
         self.page.keyboard.press("End")
         end = post.get_by_text("End of the post")
         expect(end).to_be_in_viewport(ratio=1)
@@ -510,6 +514,21 @@ class ExtensionTest(unittest.TestCase):
         self.focused(102)
         self.assertEqual(self.page.locator("#post-102").evaluate("card => card.scrollTop"), 0)
         self.assert_home_geometry(self.page.locator("#post-102"))
+
+    def test_reader_remains_reachable_if_the_composer_outgrows_a_short_window(self):
+        self.page.set_viewport_size({"width": 900, "height": 450})
+        self.start("?tall")
+        self.page.locator("#composer [contenteditable]").evaluate("editor => editor.style.minHeight = '330px'")
+        expect(self.page.locator("html")).to_have_attribute("data-guardrail-reader-short", "")
+        self.page.evaluate("window.scrollTo(0, 270)")
+        post = self.page.locator("#post-101")
+        expect(post).to_be_in_viewport(ratio=1)
+        expect(self.page.locator("[data-focusdeck-home-actions]")).to_be_in_viewport(ratio=1)
+        post.focus()
+        self.page.keyboard.press("End")
+        expect(post.get_by_text("End of the post")).to_be_in_viewport(ratio=1)
+        expect(self.page.locator('[data-metric="session"]')).to_have_text("1 / 10")
+        expect(self.page.locator("#post-102")).to_be_hidden()
 
     def test_post_return_waits_for_home_markup_before_charging_a_view(self):
         self.start()

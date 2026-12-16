@@ -288,7 +288,7 @@ export const X_POST_CONTROLS_STYLE = `
   }
   [${METADATA_ATTR}] a { color: inherit; text-decoration: none; }
   [${METADATA_ATTR}] a:hover { text-decoration: underline; }
-  [${METADATA_ATTR}] strong:not(:empty) { color: CanvasText; font-weight: 650; }
+  [${METADATA_ATTR}] strong:not(:empty) { color: var(--guardrail-native-ink, CanvasText); font-weight: 650; }
   [${ACTION_ROW_ATTR}] {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));

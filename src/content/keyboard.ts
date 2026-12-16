@@ -2,6 +2,7 @@ import { KEY_BINDINGS } from "@/shared/constants";
 
 export interface KeyboardHandlers {
   isActive?: () => boolean;
+  shouldScroll?: (origin: EventTarget | null, key: string) => boolean;
   onNext: () => void;
   onPrevious: () => void;
   onBookmark: () => void;
@@ -10,7 +11,7 @@ export interface KeyboardHandlers {
   onOpenPost: () => void;
 }
 
-const SHORTCUTS: [readonly string[], Exclude<keyof KeyboardHandlers, "isActive">][] = [
+const SHORTCUTS: [readonly string[], Exclude<keyof KeyboardHandlers, "isActive" | "shouldScroll">][] = [
   [KEY_BINDINGS.next, "onNext"],
   [KEY_BINDINGS.previous, "onPrevious"],
   [KEY_BINDINGS.bookmark, "onBookmark"],
@@ -38,6 +39,10 @@ export function installKeyboardShortcuts(handlers: KeyboardHandlers): () => void
     // Events from the overlay's shadow root are retargeted to its host, so read the real origin.
     const origin = event.composedPath()[0] ?? event.target;
     if (ownsKeys(origin) || event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    if (handlers.shouldScroll?.(origin, event.key)) {
+      event.stopPropagation();
       return;
     }
 

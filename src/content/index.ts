@@ -8,6 +8,7 @@ import { isDailyLimitReached, millisecondsUntilMidnight } from "@/core/daily-cou
 import { DeckEngine, type DeckViewState } from "@/core/deck-engine";
 import { resolveSessionStartConfig } from "@/core/session-config";
 import { installKeyboardShortcuts } from "@/content/keyboard";
+import { isReaderArrowScroll } from "@/content/x-reader";
 import { installTrackpadDecisions } from "@/content/trackpad";
 import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, isXHomeSurfaceReady, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
 import { setXDailyProgress, setXPostProgress } from "@/content/x-usage";
@@ -557,6 +558,7 @@ function installSessionKeyboardShortcuts(): void {
   };
   const removeKeyboard = installKeyboardShortcuts({
     isActive,
+    shouldScroll: isReaderArrowScroll,
     onNext: () => move(1),
     onPrevious: () => move(-1),
     onBookmark: () => {

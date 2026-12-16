@@ -10,6 +10,10 @@ const GAP = 8;
 const MIN_BODY_HEIGHT = 96;
 const ROW_SELECTOR = "[data-testid='cellInnerDiv'], [data-index], [data-item-index]";
 
+export function isReaderArrowScroll(target: EventTarget | null, key: string): boolean {
+  return (key === "ArrowDown" || key === "ArrowUp") && target instanceof HTMLElement && target.hasAttribute(READER_ATTR);
+}
+
 // A virtual row can have a fixed measured height. Project the row with its card,
 // but keep the extension's controls outside of the site's clipping and stacking contexts.
 function findCarrier(card: HTMLElement, column: HTMLElement): HTMLElement {
@@ -44,8 +48,8 @@ export const X_READER_STYLE = `
     min-height: var(--guardrail-home-footer);
     margin: 0;
     z-index: 3;
-    background: Canvas;
-    color: color-mix(in srgb, CanvasText 58%, Canvas);
+    background: var(--guardrail-native-surface, Canvas);
+    color: color-mix(in srgb, var(--guardrail-native-ink, CanvasText) 58%, var(--guardrail-native-surface, Canvas));
     border-block-end: 1px solid var(--guardrail-home-line);
   }
   [${ACTIONS_ATTR}][hidden] { display: none; }

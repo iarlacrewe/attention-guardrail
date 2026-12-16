@@ -79,6 +79,7 @@ let homeCard: HTMLElement | null = null;
 let sideNav: HTMLElement | null = null;
 let nativeProfile: HTMLAnchorElement | null = null;
 let activeTabStrip: HTMLElement | null = null;
+let activePrimary: Element | null = null;
 let correctedTab: HTMLElement | null = null;
 let postMenu: ReturnType<typeof installXPostMenu> | null = null;
 
@@ -88,14 +89,11 @@ export const X_HOME_STYLE = `
   ${X_READER_STYLE}
   html[${X_LAYOUT_ATTR}] {
     --guardrail-post-width: min(40rem, calc(100vw - 2rem));
-    --guardrail-home-line: color-mix(in srgb, CanvasText 15%, Canvas);
-    --guardrail-home-panel: color-mix(in srgb, CanvasText 3%, Canvas);
+    --guardrail-home-line: color-mix(in srgb, var(--guardrail-native-ink, CanvasText) 15%, var(--guardrail-native-surface, Canvas));
+    --guardrail-home-panel: color-mix(in srgb, var(--guardrail-native-ink, CanvasText) 3%, var(--guardrail-native-surface, Canvas));
     --guardrail-home-footer: 42px;
   }
   html[${X_HOME_ATTR}] { overscroll-behavior: none; }
-  html[${X_LAYOUT_ATTR}] body {
-    background: var(--guardrail-home-panel);
-  }
   html[${X_LAYOUT_ATTR}] main {
     display: block !important;
     width: 100% !important;
@@ -136,7 +134,7 @@ export const X_HOME_STYLE = `
     gap: .15rem;
     inset: 1rem auto auto max(.75rem, calc((100vw - 69rem) / 2));
     max-width: calc((100vw - var(--guardrail-post-width)) / 2 - 1.5rem);
-    color: CanvasText;
+    color: var(--guardrail-native-ink, CanvasText);
     z-index: 5;
   }
   html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}] {
@@ -169,7 +167,7 @@ export const X_HOME_STYLE = `
     padding: .45rem;
     border: 1px solid var(--guardrail-home-line);
     border-radius: .75rem;
-    background: Canvas;
+    background: var(--guardrail-native-surface, Canvas);
   }
   html[${X_LAYOUT_ATTR}] [${SEARCH_ATTR}] input {
     box-sizing: border-box;
@@ -178,7 +176,7 @@ export const X_HOME_STYLE = `
     border-radius: .4rem;
     border: 1px solid var(--guardrail-home-line);
     background: var(--guardrail-home-panel);
-    color: CanvasText;
+    color: var(--guardrail-native-ink, CanvasText);
     font: 400 .875rem/1.25 system-ui, sans-serif;
   }
   @media (max-width: 1080px) {
@@ -328,8 +326,38 @@ function syncHomeTabs(primary: Element): void {
 }
 
 export function isXHomeSurfaceReady(): boolean {
-  return Boolean(activeTabStrip?.isConnected && activeTabStrip.getClientRects().length &&
-    getComputedStyle(activeTabStrip).visibility === "visible");
+  return Boolean(activeTabStrip?.isConnected && Array.from(activeTabStrip.querySelectorAll(`[${TAB_ALLOWED_ATTR}]`))
+    .some((tab) => tab.getClientRects().length && getComputedStyle(tab).visibility === "visible"));
+}
+
+function syncNativePalette(primary: Element): void {
+  const root = document.documentElement;
+  const ink = getComputedStyle(primary).color;
+  let surface = "Canvas";
+  for (let node: Element | null = primary; node; node = node.parentElement) {
+    const background = getComputedStyle(node).backgroundColor;
+    if (background === "transparent" || background === "rgba(0, 0, 0, 0)") continue;
+    surface = background;
+    break;
+  }
+  for (const [property, value] of [["--guardrail-native-surface", surface], ["--guardrail-native-ink", ink]]) {
+    if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+  }
+}
+
+function setPrimary(primary: Element | null): void {
+  if (activePrimary && activePrimary !== primary) {
+    activePrimary.removeAttribute(PRIMARY_ATTR);
+    if (!primary) {
+      document.documentElement.style.removeProperty("--guardrail-native-surface");
+      document.documentElement.style.removeProperty("--guardrail-native-ink");
+    }
+  }
+  activePrimary = primary;
+  if (primary) {
+    primary.setAttribute(PRIMARY_ATTR, "");
+    syncNativePalette(primary);
+  }
 }
 
 export function applyXHomeLayout(enabled: boolean, home = false): void {
@@ -342,6 +370,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   if (!enabled) {
     if (!root.hasAttribute(X_LAYOUT_ATTR)) return;
     root.removeAttribute(X_LAYOUT_ATTR);
+    setPrimary(null);
     setXUsagePanel(null);
     sideNav?.remove();
     sideNav = null;
@@ -355,7 +384,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   const main = document.querySelector("main");
   const primary = document.querySelector("[data-testid='primaryColumn']") ?? main;
   root.setAttribute(X_LAYOUT_ATTR, "");
-  primary?.setAttribute(PRIMARY_ATTR, "");
+  setPrimary(primary);
   setXUsagePanel(primary);
   if (primary || document.querySelector(PROFILE_SELECTOR)) syncSidebar();
 

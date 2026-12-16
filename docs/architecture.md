@@ -36,3 +36,5 @@ Like and Dislike use X's native actions and advance after success. Next advances
 Run `npm run typecheck`, `npm test`, and `npm run release:chrome`. The Chromium suite installs the built Manifest V3 extension and uses deterministic fixtures for X's supported DOM variants. It checks short and tall posts, virtual rows, DOM remounts, explicit actions, playback, quota recovery, and activity settings. GitHub Actions packages verified default-branch builds. Store upload is a separate step gated by version tags and configuration. See [Chrome releases](chrome-releases.md).
 
 The fixtures can prove layout and extension behavior against the modeled DOM. A signed-in desktop Chrome smoke test is still needed for X rollout variants and live native menu behavior.
+
+At the daily limit, automatic recovery can present the first committed post that is available on the initial feed scan. A post that X has yet to load can remain hidden until the allowance resets.

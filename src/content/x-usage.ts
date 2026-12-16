@@ -34,8 +34,8 @@ export const X_USAGE_STYLE = `
     padding: 1rem;
     border: 1px solid var(--guardrail-home-line);
     border-radius: 1.1rem;
-    background: Canvas;
-    color: CanvasText;
+    background: var(--guardrail-native-surface, Canvas);
+    color: var(--guardrail-native-ink, CanvasText);
   }
   [${PANEL_ATTR}] dl { margin: 0; display: grid; gap: .8rem; }
   [${PANEL_ATTR}] dl > div { display: grid; gap: .15rem; }
