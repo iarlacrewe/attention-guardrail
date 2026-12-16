@@ -1,6 +1,6 @@
 import { findPostMenuButton, isXFeedbackMenuItem, resolveCardPermalink } from "@/adapters/x-adapter";
 import { X_CARD_SELECTOR, X_QUOTE_SELECTOR } from "@/adapters/x-dom";
-import { createNextIcon, readXIcon, replaceIcon } from "./x-icons";
+import { createDislikeIcon, createNextIcon, readXIcon, replaceIcon } from "./x-icons";
 import type { PostDecision } from "@/types/adapter";
 
 export const ACTIONS_ATTR = "data-focusdeck-home-actions";
@@ -18,7 +18,6 @@ const NATIVE = {
 };
 type NativeControl = keyof typeof NATIVE;
 
-let dislikeIcon: SVGSVGElement | null = null;
 const numberPattern = String.raw`\p{N}+(?:[.,\p{Zs}]\p{N}+)*(?:\p{Zs}?(?:mil\b|mio\b|[kmb]\b))?`;
 const countPattern = new RegExp(numberPattern, "iu");
 const viewsPattern = new RegExp(`(${numberPattern})\\s+(?:views|visualizaciones|vistas)\\b`, "iu");
@@ -130,6 +129,7 @@ export function createXPostControls(
     button.setAttribute("aria-label", label);
     button.dataset.action = name;
     if (name === "next") button.append(createNextIcon());
+    if (name === "dislike") button.append(createDislikeIcon());
     button.append(document.createElement("span"));
     button.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -148,11 +148,7 @@ export function syncXPostControls(card: HTMLElement | null, footer: HTMLElement)
   for (const action of ["repost", "like", "dislike", "bookmark"] as const) {
     const button = row.querySelector<HTMLButtonElement>(`[data-action='${action}']`)!;
     button.hidden = !card;
-    if (action === "dislike") {
-      replaceIcon(button, dislikeIcon?.cloneNode(true) as SVGSVGElement | undefined ?? null);
-      updateText(button.querySelector("span")!, dislikeIcon ? "" : "Dislike");
-      continue;
-    }
+    if (action === "dislike") continue;
     const source = nativeControl(card, action);
     button.disabled = action !== "like" && (!source || source.getAttribute("aria-disabled") === "true");
     const count = nativeCount(source);
@@ -170,8 +166,7 @@ export function syncXPostControls(card: HTMLElement | null, footer: HTMLElement)
 
 export function installXPostMenu(
   currentCard: () => HTMLElement | null,
-  onStatus: (message: string) => void,
-  onIcon: () => void
+  onStatus: (message: string) => void
 ) {
   let observer: MutationObserver | undefined;
   let timeout: number | undefined;
@@ -250,11 +245,6 @@ export function installXPostMenu(
       first.parentElement.insertBefore(shareItem, first);
       openTrigger = trigger;
       replaced = entries.filter(isXFeedbackMenuItem);
-      const icon = readXIcon(replaced[0]);
-      if (icon) {
-        dislikeIcon = icon;
-        onIcon();
-      }
       for (const item of replaced) item.setAttribute(REPLACED_ATTR, "");
     };
     observer = new MutationObserver(findMenu);
