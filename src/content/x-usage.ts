@@ -131,7 +131,7 @@ export function setXUsagePanel(primary: Element | null): void {
     panel.append(list);
     timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      if (performance.now() - requestedAt >= 4800) void updateTime();
+      if (document.hasFocus() && performance.now() - requestedAt >= 4800) void updateTime();
       render();
     }, 1000);
     document.addEventListener("visibilitychange", onVisibility);

@@ -259,6 +259,10 @@ class ExtensionTest(unittest.TestCase):
             ["Repost", "Like", "Dislike", "Bookmark", "Next"])
         for label, count in [("Repost", "12"), ("Like", "24"), ("Bookmark", "16")]:
             expect(footer.get_by_role("button", name=label, exact=True)).to_have_text(count)
+        like_icon = footer.get_by_role("button", name="Like", exact=True).locator("svg")
+        expect(like_icon.locator("g")).to_have_attribute("transform", "translate(1 2)")
+        expect(like_icon.locator("path")).to_have_attribute("stroke-width", "2.4px")
+        expect(like_icon.locator("path")).to_have_attribute("fill", "none")
         for label, source in [("Repost", "retweet"), ("Bookmark", "bookmark")]:
             path = self.page.locator(f"#post-101 [data-testid='{source}'] svg path").get_attribute("d")
             expect(footer.get_by_role("button", name=label, exact=True).locator("path")).to_have_attribute("d", path)
@@ -486,6 +490,44 @@ class ExtensionTest(unittest.TestCase):
         self.assert_home_geometry(post)
         self.action("Next")
         self.focused(102)
+
+    def test_virtual_reader_reaches_the_end_and_keeps_its_place_when_x_remounts_the_post(self):
+        self.page.set_viewport_size({"width": 900, "height": 660})
+        self.start("?virtual&tall&clipped")
+        post = self.page.locator("#post-101")
+        post.focus()
+        self.page.keyboard.press("End")
+        end = post.get_by_text("End of the post")
+        expect(end).to_be_in_viewport(ratio=1)
+        footer = self.page.locator("[data-focusdeck-home-actions]")
+        expect(footer).to_be_in_viewport(ratio=1)
+        self.assertTrue(footer.evaluate("element => element.parentElement === document.body"))
+        self.page.evaluate("remountCard(101)")
+        self.focused(101)
+        expect(end).to_be_in_viewport(ratio=1)
+        self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+        self.action("Next")
+        self.focused(102)
+        self.assertEqual(self.page.locator("#post-102").evaluate("card => card.scrollTop"), 0)
+        self.assert_home_geometry(self.page.locator("#post-102"))
+
+    def test_post_return_waits_for_home_markup_before_charging_a_view(self):
+        self.start()
+        self.page.get_by_role("navigation", name="Primary").get_by_role("link", name="Profile").click()
+        expect(self.page).to_have_url("https://x.com/founder")
+        usage = self.page.locator('[data-metric="session"]')
+        self.page.evaluate("""() => {
+            const feed = document.getElementById('feed');
+            feed.replaceChildren();
+            insertPost(901);
+            history.pushState({}, '', '/home');
+        }""")
+        expect(self.page).to_have_url("https://x.com/home")
+        expect(self.page.locator("#post-901")).to_be_hidden()
+        expect(usage).to_have_text("1 / 10")
+        self.page.evaluate("completeHomeTransition()")
+        self.focused(101)
+        expect(usage).to_have_text("1 / 10")
 
     def test_already_liked_post_advances_without_unliking(self):
         self.start("?liked")

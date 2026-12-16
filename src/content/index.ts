@@ -9,7 +9,7 @@ import { DeckEngine, type DeckViewState } from "@/core/deck-engine";
 import { resolveSessionStartConfig } from "@/core/session-config";
 import { installKeyboardShortcuts } from "@/content/keyboard";
 import { installTrackpadDecisions } from "@/content/trackpad";
-import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
+import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, isXHomeSurfaceReady, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
 import { setXDailyProgress, setXPostProgress } from "@/content/x-usage";
 import { OverlayController } from "@/content/overlay/overlay";
 import {
@@ -23,11 +23,6 @@ import {
   isHandleViewedInPostLimit,
   type PostLimitHandleKey
 } from "@/content/post-limit-keys";
-import {
-  resolveVideoPlaybackGuardDecision,
-  type VideoPlaybackGuardEvent,
-  type VideoPlaybackGuardMutation
-} from "@/content/video-playback-guard";
 import { browserApi } from "@/shared/browser-polyfill";
 import { EXTENSION_NAME, OVERLAY_HOST_ID, STORAGE_KEYS } from "@/shared/constants";
 import {
@@ -64,18 +59,12 @@ let lastRoute = window.location.href;
 let routeFallbackTimerId: number | null = null;
 let feedLocked = false;
 let auxiliaryUiHiddenState: boolean | null = null;
-let distractingUiHiddenState: boolean | null = null;
 let feedMutationObserver: MutationObserver | null = null;
 let feedMutationRafId = 0;
 let feedMutationPending = false;
 let managedFeedActive = false;
 let managedFeedContext: Promise<DailyContext> | null = null;
-let lastFocusedVideoHydrationPostId: string | null = null;
 let idleRouteSyncInFlight = false;
-let focusLayerFreezePostId: string | null = null;
-let focusLayerFreezeUntil = 0;
-let videoPlaybackBypassPostId: string | null = null;
-let videoPlaybackBypassUntil = 0;
 let popupScrollLocked = false;
 let popupScrollUnlock: (() => void) | null = null;
 let routeGeneration = 0;
@@ -88,7 +77,6 @@ let midnightTimerId: number | null = null;
 const allowedCardIds = new WeakMap<HTMLElement, string>();
 
 const AD_HIDDEN_ATTR = "data-focusdeck-ad-hidden";
-const DISTRACTION_HIDDEN_ATTR = "data-focusdeck-distraction-hidden";
 const SCROLL_BLOCK_KEYS = new Set([" ", "Spacebar", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
 
 function wait(ms: number): Promise<void> {
@@ -376,10 +364,6 @@ function ensureFocusLayerStyle(): void {
       pointer-events: none !important;
     }
 
-    [${DISTRACTION_HIDDEN_ATTR}='true'] {
-      display: none !important;
-    }
-
     [data-focusdeck-post-limit-blocked='true'] {
       position: relative !important;
       overflow: hidden !important;
@@ -431,10 +415,7 @@ function ensureFocusLayerStyle(): void {
       visibility: visible !important;
       opacity: 1 !important;
       filter: none !important;
-      outline: none !important;
       position: relative !important;
-      border-radius: 16px !important;
-      box-shadow: inset 0 0 0 2px rgba(83, 99, 230, 0.9) !important;
       pointer-events: auto !important;
       transition: opacity 120ms ease;
     }
@@ -760,121 +741,9 @@ function setAdUnitsHidden(force = false): void {
   });
 }
 
-function normalizeUiText(value: string): string {
-  return value.replace(/\s+/g, " ").trim().toLowerCase();
-}
-
-function shouldHideDistractingElements(): boolean {
-  return Boolean(siteSettings?.enabled);
-}
-
 async function loadXSettings(): Promise<SiteSettings> {
   const stored = await getSiteSettings("x");
-  return { ...stored, hideDistractingElements: true, bypassFollowingFeed: false, requireDecision: false };
-}
-
-function clearDistractingUiHiddenMarkers(): void {
-  document.querySelectorAll<HTMLElement>(`[${DISTRACTION_HIDDEN_ATTR}='true']`).forEach((node) => {
-    node.removeAttribute(DISTRACTION_HIDDEN_ATTR);
-  });
-}
-
-function findRightRailSearchBranch(rail: HTMLElement): HTMLElement | null {
-  const searchNode =
-    rail.querySelector<HTMLElement>("form[role='search']") ??
-    rail.querySelector<HTMLElement>("[role='search']") ??
-    rail.querySelector<HTMLElement>("[data-testid='SearchBox_Search_Input']") ??
-    rail.querySelector<HTMLElement>("input[aria-label*='Search']") ??
-    rail.querySelector<HTMLElement>("input[placeholder='Search']");
-
-  if (!searchNode) {
-    return null;
-  }
-
-  return searchNode.closest<HTMLElement>("form[role='search'], [role='search']") ?? searchNode.closest<HTMLElement>("div") ?? searchNode;
-}
-
-function hideSiblingBranchesAlongPath(node: HTMLElement, stop: HTMLElement): void {
-  let current: HTMLElement | null = node;
-
-  while (current && current !== stop) {
-    const containerParent: HTMLElement | null = current.parentElement;
-    if (!containerParent) {
-      break;
-    }
-
-    Array.from(containerParent.children).forEach((child) => {
-      if (child instanceof HTMLElement && child !== current) {
-        child.setAttribute(DISTRACTION_HIDDEN_ATTR, "true");
-      }
-    });
-
-    current = containerParent;
-  }
-}
-
-function hideRightRailDistractions(): void {
-  const rails = Array.from(document.querySelectorAll<HTMLElement>("[data-testid='sidebarColumn'], aside"));
-
-  for (const rail of rails) {
-    const searchBranch = findRightRailSearchBranch(rail);
-    if (!searchBranch) {
-      continue;
-    }
-
-    hideSiblingBranchesAlongPath(searchBranch, rail);
-  }
-}
-
-function isDistractingLeftNavLink(link: HTMLAnchorElement): boolean {
-  if (!link.closest("header[role='banner'], nav[role='navigation'], nav[aria-label]")) {
-    return false;
-  }
-
-  const href = (link.getAttribute("href") ?? "").toLowerCase();
-  const text = normalizeUiText(link.textContent ?? "");
-  const aria = normalizeUiText(link.getAttribute("aria-label") ?? "");
-
-  if (href === "/explore" || href.startsWith("/explore?")) {
-    return true;
-  }
-
-  if (href.includes("/connect_people")) {
-    return true;
-  }
-
-  if (href === "/premium" || href.startsWith("/premium?") || href.includes("premium_sign_up")) {
-    return true;
-  }
-
-  return text === "explore" || aria === "explore" || text === "follow" || aria === "follow" || text === "premium" || aria === "premium";
-}
-
-function hideLeftNavDistractions(): void {
-  document.querySelectorAll<HTMLAnchorElement>("a[href]").forEach((link) => {
-    if (!isDistractingLeftNavLink(link)) {
-      return;
-    }
-
-    link.setAttribute(DISTRACTION_HIDDEN_ATTR, "true");
-  });
-}
-
-function setDistractingUiHidden(hidden: boolean, force = false): void {
-  syncXLayout();
-  if (!force && distractingUiHiddenState === hidden) {
-    return;
-  }
-
-  distractingUiHiddenState = hidden;
-  clearDistractingUiHiddenMarkers();
-
-  if (!hidden) {
-    return;
-  }
-
-  hideRightRailDistractions();
-  hideLeftNavDistractions();
+  return { ...stored, bypassFollowingFeed: false, requireDecision: false };
 }
 
 function syncXLayout(): void {
@@ -972,7 +841,10 @@ function ensureFeedMutationObserver(): void {
     }
 
     if (!hasXFeedMutation(records)) {
-      if (hasXHomeNavigationMutation(records)) syncXLayout();
+      if (hasXHomeNavigationMutation(records)) {
+        syncXLayout();
+        if (engine?.hasRoutePause() && isFeedRoute(window.location.href)) void resumeFromRoutePrompt();
+      }
       return;
     }
 
@@ -1001,13 +873,17 @@ function ensureFeedMutationObserver(): void {
       feedMutationPending = false;
       void (async () => {
         setAdUnitsHidden(true);
-        setDistractingUiHidden(shouldHideDistractingElements(), true);
+        syncXLayout();
 
         if (await syncFollowingFeedBypassState()) {
           return;
         }
 
         const currentEngine = engine;
+        if (currentEngine?.hasRoutePause() && isFeedRoute(window.location.href) && isXHomeSurfaceReady()) {
+          await resumeFromRoutePrompt();
+          return;
+        }
         const view = currentEngine?.getViewState() ?? null;
         setAuxiliaryUiHidden(postLimitExploreMode ? false : isFeedRoute(window.location.href), true, view?.feedItems);
 
@@ -1056,7 +932,7 @@ function scheduleIdleRouteSync(): void {
       }
 
       setAdUnitsHidden(true);
-      setDistractingUiHidden(shouldHideDistractingElements(), true);
+      syncXLayout();
 
       if (await syncFollowingFeedBypassState()) {
         return;
@@ -1086,130 +962,17 @@ function scheduleIdleRouteSync(): void {
   })();
 }
 
-function freezeFocusLayerForPost(postId: string | null, durationMs: number): boolean {
-  if (!postId || durationMs <= 0) {
-    return false;
-  }
-
-  const nextUntil = Math.max(focusLayerFreezeUntil, Date.now() + durationMs);
-  const changed = focusLayerFreezePostId !== postId || focusLayerFreezeUntil !== nextUntil;
-  focusLayerFreezePostId = postId;
-  focusLayerFreezeUntil = nextUntil;
-  return changed;
-}
-
-function clearFocusLayerFreezeForPost(postId: string | null): boolean {
-  if (!postId || focusLayerFreezePostId !== postId) {
-    return false;
-  }
-
-  const changed = focusLayerFreezePostId !== null || focusLayerFreezeUntil !== 0;
-  focusLayerFreezePostId = null;
-  focusLayerFreezeUntil = 0;
-  return changed;
-}
-
-function enableVideoPlaybackBypass(postId: string | null, durationMs: number): boolean {
-  if (!postId || durationMs <= 0) {
-    return false;
-  }
-
-  const nextUntil = Math.max(videoPlaybackBypassUntil, Date.now() + durationMs);
-  const changed = videoPlaybackBypassPostId !== postId || videoPlaybackBypassUntil !== nextUntil;
-  videoPlaybackBypassPostId = postId;
-  videoPlaybackBypassUntil = nextUntil;
-  return changed;
-}
-
-function clearVideoPlaybackBypass(postId: string | null): boolean {
-  if (!postId || videoPlaybackBypassPostId !== postId) {
-    return false;
-  }
-
-  const changed = videoPlaybackBypassPostId !== null || videoPlaybackBypassUntil !== 0;
-  videoPlaybackBypassPostId = null;
-  videoPlaybackBypassUntil = 0;
-  return changed;
-}
-
-function applyVideoPlaybackMutation(
-  postId: string | null,
-  mutation: VideoPlaybackGuardMutation,
-  onSet: (postId: string | null, durationMs: number) => boolean,
-  onClear: (postId: string | null) => boolean
-): boolean {
-  if (mutation.mode === "set") {
-    return onSet(postId, mutation.durationMs);
-  }
-
-  if (mutation.mode === "clear") {
-    return onClear(postId);
-  }
-
-  return false;
-}
-
-function createPlaybackFocusLayerSync(): { syncNow: () => void; syncSoon: () => void } {
-  let rafId = 0;
-
-  const sync = async (): Promise<void> => {
-    if (!engine || engine.getPhase() !== "active") {
-      return;
-    }
-
-    const currentEngine = engine;
-    let view = currentEngine.getViewState();
-    if (view?.snapshot.phase === "active" && !view.focusedHandle) {
-      await currentEngine.focusNearestToViewportCenter(true);
-      view = engine === currentEngine ? currentEngine.getViewState() : null;
-      if (!view?.focusedHandle) {
-        return;
-      }
-    }
-
-    applyFocusLayer(view);
-  };
-
-  const syncNow = (): void => {
-    if (rafId) {
-      window.cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-
-    void sync();
-  };
-
-  const syncSoon = (): void => {
-    if (rafId) {
-      return;
-    }
-
-    rafId = window.requestAnimationFrame(() => {
-      rafId = 0;
-      void sync();
-    });
-  };
-
-  return { syncNow, syncSoon };
-}
-
 function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   if (contextInvalidated) {
     return;
   }
 
   if (!adapter) {
-    lastFocusedVideoHydrationPostId = null;
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
     clearFocusLayer();
     return;
   }
 
   if (isFollowingFeedBypassActive()) {
-    lastFocusedVideoHydrationPostId = null;
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
     clearFocusLayer();
     clearPostLimitBlockedMarkers();
     setFeedLocked(false);
@@ -1218,9 +981,6 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   }
 
   if (!isFeedRoute(window.location.href)) {
-    lastFocusedVideoHydrationPostId = null;
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
     clearFocusLayer();
     setFeedLocked(false);
     setAuxiliaryUiHidden(false);
@@ -1235,9 +995,6 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   setAuxiliaryUiHidden(isFeedRoute(window.location.href));
 
   if (!view) {
-    lastFocusedVideoHydrationPostId = null;
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
     clearFocusLayer();
     setFeedLocked(true);
     return;
@@ -1246,9 +1003,6 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   const phase = view.snapshot.phase;
   const sessionOnFeed = isFeedRoute(window.location.href) && (phase === "active" || phase === "paused");
   if (!sessionOnFeed) {
-    lastFocusedVideoHydrationPostId = null;
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
     clearFocusLayer();
     setFeedLocked(phase !== "active");
     return;
@@ -1256,19 +1010,9 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
 
   const focusedId = view.snapshot.focusedPostId;
   if (!focusedId) {
-    lastFocusedVideoHydrationPostId = null;
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
     clearFocusLayer();
     setFeedLocked(true);
     return;
-  }
-
-  if (focusLayerFreezePostId && focusLayerFreezePostId !== focusedId) {
-    clearFocusLayerFreezeForPost(focusLayerFreezePostId);
-  }
-  if (videoPlaybackBypassPostId && videoPlaybackBypassPostId !== focusedId) {
-    clearVideoPlaybackBypass(videoPlaybackBypassPostId);
   }
 
   setFeedLocked(false);
@@ -1308,6 +1052,7 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   if (isRedesignedHome() && phase === "active") {
     syncXHomeActions(
       view.focusedHandle?.element ?? null,
+      focusedId,
       (decision) => { void decideOnPost(decision); },
       () => { void advanceXHome(); },
       (message) => { setStatus(message); }
@@ -1315,154 +1060,19 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   } else {
     clearXHomeActions();
   }
-  hydrateFocusedPostVideos(view.focusedHandle?.element ?? null, focusedId);
 }
 
-function hydrateFocusedPostVideos(focusedElement: HTMLElement | null, focusedPostId: string | null): void {
-  if (!focusedElement || !focusedPostId) {
-    lastFocusedVideoHydrationPostId = null;
-    return;
-  }
-
-  const videos = Array.from(focusedElement.querySelectorAll<HTMLVideoElement>("video"));
-  if (!videos.length) {
-    lastFocusedVideoHydrationPostId = focusedPostId;
-    return;
-  }
-
-  for (const video of videos) {
-    if (video.preload === "" || video.preload === "none" || video.preload === "metadata") {
-      video.preload = "auto";
+function registerHiddenMediaGuard(): void {
+  const pauseHiddenMedia = (event: Event) => {
+    const media = event.target;
+    if (contextInvalidated || !isRedesignedHome() || !(media instanceof HTMLMediaElement)) return;
+    const card = media.closest(X_CARD_SELECTOR);
+    if (card?.closest("[data-focusdeck-hidden='true'], [data-focusdeck-locked='true'], [data-focusdeck-post-limit-blocked='true']")) {
+      media.pause();
     }
-    video.playsInline = true;
-    video.setAttribute("playsinline", "");
-  }
-
-  lastFocusedVideoHydrationPostId = focusedPostId;
-}
-
-function registerVideoPlaybackStabilityGuard(): void {
-  const focusLayerSync = createPlaybackFocusLayerSync();
-  const videoSurfaceSelector =
-    "video, [data-testid='videoComponent'], [data-testid='videoPlayer'], [data-testid*='video'], [data-testid*='play'], [aria-label*='Play'], [aria-label*='play'], [aria-label*='Pause'], [aria-label*='pause']";
-  let lastFocusedVideoInteractionPostId: string | null = null;
-  let lastFocusedVideoInteractionAt = 0;
-
-  const isMediaGuardEvent = (eventType: VideoPlaybackGuardEvent): boolean => {
-    return eventType === "play" || eventType === "playing" || eventType === "waiting" || eventType === "pause" || eventType === "ended";
   };
-
-  const isTargetInsideFocusedVideo = (
-    eventType: VideoPlaybackGuardEvent,
-    target: EventTarget | null
-  ): { postId: string | null; matched: boolean } => {
-    if (!(target instanceof Element) || !engine || engine.getPhase() !== "active") {
-      return { postId: null, matched: false };
-    }
-
-    const view = engine.getViewState();
-    const focusedId = view?.snapshot.focusedPostId ?? null;
-    const focusedElement = view?.focusedHandle?.element ?? null;
-    if (!focusedId || !focusedElement) {
-      return { postId: null, matched: false };
-    }
-
-    const videoSurface = target.closest<HTMLElement>(videoSurfaceSelector);
-    if (!videoSurface || !focusedElement.contains(videoSurface)) {
-      const insideFocused = focusedElement.contains(target);
-      if (insideFocused && focusedElement.querySelector("video")) {
-        return { postId: focusedId, matched: true };
-      }
-
-      if (
-        isMediaGuardEvent(eventType) &&
-        lastFocusedVideoInteractionPostId === focusedId &&
-        Date.now() - lastFocusedVideoInteractionAt <= 3_000
-      ) {
-        return { postId: focusedId, matched: true };
-      }
-
-      return { postId: null, matched: false };
-    }
-
-    return { postId: focusedId, matched: true };
-  };
-
-  const handlePlaybackGuardEvent = (eventType: VideoPlaybackGuardEvent, target: EventTarget | null): void => {
-    if ((eventType === "play" || eventType === "playing") && isRedesignedHome() &&
-        engine?.getPhase() === "active" && target instanceof HTMLMediaElement) {
-      const card = target.closest(X_CARD_SELECTOR);
-      if (card?.closest("[data-focusdeck-hidden='true'], [data-focusdeck-locked='true']")) {
-        target.pause();
-        return;
-      }
-    }
-    const { postId, matched } = isTargetInsideFocusedVideo(eventType, target);
-    if (matched && (eventType === "pointerdown" || eventType === "click")) {
-      lastFocusedVideoInteractionPostId = postId;
-      lastFocusedVideoInteractionAt = Date.now();
-    }
-
-    const decision = resolveVideoPlaybackGuardDecision({
-      eventType,
-      matchedFocusedVideo: matched,
-      mediaEnded: target instanceof HTMLMediaElement && target.ended
-    });
-    if (decision.syncMode === "none") {
-      return;
-    }
-
-    const freezeChanged = applyVideoPlaybackMutation(
-      postId,
-      decision.freeze,
-      freezeFocusLayerForPost,
-      clearFocusLayerFreezeForPost
-    );
-    const bypassChanged = applyVideoPlaybackMutation(
-      postId,
-      decision.bypass,
-      enableVideoPlaybackBypass,
-      clearVideoPlaybackBypass
-    );
-    if (!freezeChanged && !bypassChanged) {
-      return;
-    }
-
-    if (decision.syncMode === "now") {
-      focusLayerSync.syncNow();
-      return;
-    }
-
-    focusLayerSync.syncSoon();
-  };
-
-  document.addEventListener("pointerdown", (event) => {
-    handlePlaybackGuardEvent("pointerdown", event.target);
-  }, true);
-
-  document.addEventListener("click", (event) => {
-    handlePlaybackGuardEvent("click", event.target);
-  }, true);
-
-  document.addEventListener("play", (event) => {
-    handlePlaybackGuardEvent("play", event.target);
-  }, true);
-
-  document.addEventListener("playing", (event) => {
-    handlePlaybackGuardEvent("playing", event.target);
-  }, true);
-
-  document.addEventListener("waiting", (event) => {
-    handlePlaybackGuardEvent("waiting", event.target);
-  }, true);
-
-  document.addEventListener("pause", (event) => {
-    handlePlaybackGuardEvent("pause", event.target);
-  }, true);
-
-  document.addEventListener("ended", (event) => {
-    handlePlaybackGuardEvent("ended", event.target);
-  }, true);
+  document.addEventListener("play", pauseHiddenMedia, true);
+  document.addEventListener("playing", pauseHiddenMedia, true);
 }
 
 async function maybeShowPrompt(): Promise<void> {
@@ -1479,7 +1089,7 @@ async function maybeShowPrompt(): Promise<void> {
   if (!isCurrent()) {
     return;
   }
-  setDistractingUiHidden(shouldHideDistractingElements(), true);
+  syncXLayout();
 
   if (await syncFollowingFeedBypassState()) {
     return;
@@ -1651,7 +1261,7 @@ async function runSessionStart(overrides: Partial<SessionConfig>, resumeSnapshot
       }
     },
     canCountProgress: () => engine === localEngine && document.visibilityState === "visible" &&
-      isFeedRoute(window.location.href) && siteSettings?.enabled === true && !isFollowingFeedBypassActive()
+      isFeedRoute(window.location.href) && isXHomeSurfaceReady() && siteSettings?.enabled === true && !isFollowingFeedBypassActive()
   });
 
   engine = localEngine;
@@ -1844,7 +1454,7 @@ function isDetailRoute(url: string): boolean {
 }
 
 async function resumeFromRoutePrompt(): Promise<void> {
-  if (!engine || engine.getPhase() !== "paused") {
+  if (!engine || engine.getPhase() !== "paused" || !isXHomeSurfaceReady()) {
     return;
   }
 
@@ -1952,7 +1562,7 @@ async function handleRouteChange(): Promise<void> {
     setFeedLocked(false);
   }
   setAdUnitsHidden(true);
-  setDistractingUiHidden(shouldHideDistractingElements(), true);
+  syncXLayout();
 
   if (await syncFollowingFeedBypassState()) {
     return;
@@ -2089,7 +1699,7 @@ function teardownOrphanedScript(): void {
   setPopupScrollLocked(false);
   clearFocusLayer();
   clearPostLimitBlockedMarkers();
-  for (const attr of [AD_HIDDEN_ATTR, DISTRACTION_HIDDEN_ATTR, "data-focusdeck-hidden-ui"]) {
+  for (const attr of [AD_HIDDEN_ATTR, "data-focusdeck-hidden-ui"]) {
     document.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((node) => node.removeAttribute(attr));
   }
   applyXHomeLayout(false);
@@ -2241,7 +1851,7 @@ function registerStorageWatchers(): void {
     void (async () => {
       siteSettings = await loadXSettings();
       promptGeneration += 1;
-      setDistractingUiHidden(shouldHideDistractingElements(), true);
+      syncXLayout();
 
       if (await syncFollowingFeedBypassState()) {
         return;
@@ -2313,7 +1923,7 @@ async function bootstrap(): Promise<void> {
   ensureFeedMutationObserver();
   registerPostLimitViewportGuard();
   registerBlockedPostInteractionGuard();
-  registerVideoPlaybackStabilityGuard();
+  registerHiddenMediaGuard();
   registerStorageWatchers();
   registerDailyRefresh();
   wrapHistoryRouting();
@@ -2323,7 +1933,7 @@ async function bootstrap(): Promise<void> {
   applyThemeModeFromConfig(await getSessionConfig());
   siteSettings = await loadXSettings();
   setAdUnitsHidden(true);
-  setDistractingUiHidden(shouldHideDistractingElements(), true);
+  syncXLayout();
   if (!isFeedRoute(window.location.href) && siteSettings.enabled) {
     void getSessionSnapshot().then((snapshot) => {
       if (!engine && !contextInvalidated) setXPostProgress(snapshot);

@@ -1,5 +1,6 @@
 import { findPostMenuButton, isXFeedbackMenuItem, resolveCardPermalink } from "@/adapters/x-adapter";
 import { X_CARD_SELECTOR, X_QUOTE_SELECTOR } from "@/adapters/x-dom";
+import { createNextIcon, readXIcon, replaceIcon } from "./x-icons";
 import type { PostDecision } from "@/types/adapter";
 
 export const ACTIONS_ATTR = "data-focusdeck-home-actions";
@@ -17,58 +18,11 @@ const NATIVE = {
 };
 type NativeControl = keyof typeof NATIVE;
 
-const ICONS = {
-  repost: "m8 3-5 5m0 0h9M3 8l5 5M3 8v9a2 2 0 0 0 2 2h7m4 2 5-5m0 0h-9m9 0-5-5m5 5V7a2 2 0 0 0-2-2h-7",
-  like: "M12 20l-1-.8C5.7 15 3 12.4 3 8.8A4.8 4.8 0 0 1 12 6a4.8 4.8 0 0 1 9 2.8c0 3.6-2.7 6.2-8 10.4z",
-  dislike: "M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19ZM9 9v1m6-1v1m-7 6a4.5 4.5 0 0 1 8 0",
-  bookmark: "M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z",
-  next: "M4 12h15m-6-6 6 6-6 6",
-  share: "M12 15V3m-5 5 5-5 5 5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5",
-  search: "M16 10a6 6 0 1 1-12 0 6 6 0 0 1 12 0zm-1.5 4.5L21 21",
-  settings: "M10 3h4l.6 2.6 1.8 1 2.6-.8 2 3.4-2 1.9v2l2 1.9-2 3.4-2.6-.8-1.8 1L14 21h-4l-.6-2.6-1.8-1-2.6.8-2-3.4 2-1.9v-2L3 9.2l2-3.4 2.6.8 1.8-1L10 3zm2 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
-  profile: "M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21a8 8 0 0 1 16 0z"
-};
-type Icon = keyof typeof ICONS;
-const svgNamespace = "http://www.w3.org/2000/svg";
-const glyphAttributes = ["d", "transform", "fill-rule", "clip-rule", "stroke-width", "stroke-linecap",
-  "stroke-linejoin", "cx", "cy", "r", "rx", "ry", "x", "y", "width", "height", "points", "x1", "x2", "y1", "y2"];
+let dislikeIcon: SVGSVGElement | null = null;
 const numberPattern = String.raw`\p{N}+(?:[.,\p{Zs}]\p{N}+)*(?:\p{Zs}?(?:mil\b|mio\b|[kmb]\b))?`;
 const countPattern = new RegExp(numberPattern, "iu");
 const viewsPattern = new RegExp(`(${numberPattern})\\s+(?:views|visualizaciones|vistas)\\b`, "iu");
 const TWITTER_ID_EPOCH = 1288834974657; // Twitter's original Snowflake generator.
-
-export function makeXIcon(name: Icon, source?: Element | null): SVGSVGElement {
-  const svg = document.createElementNS(svgNamespace, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const native = source?.querySelector("svg");
-  const shapes = native?.querySelectorAll("path, circle, ellipse, line, polyline, polygon, rect");
-  if (native && shapes?.length) {
-    svg.setAttribute("viewBox", native.getAttribute("viewBox") ?? "0 0 24 24");
-    for (const shape of shapes) {
-      const glyph = document.createElementNS(svgNamespace, shape.localName);
-      for (const attr of glyphAttributes) {
-        const value = shape.getAttribute(attr) ?? (attr.startsWith("stroke-") ? native.getAttribute(attr) : null);
-        if (value !== null) glyph.setAttribute(attr, value);
-      }
-      const fill = shape.getAttribute("fill") ?? native.getAttribute("fill");
-      glyph.setAttribute("fill", fill === "none" ? "none" : "currentColor");
-      const stroke = shape.getAttribute("stroke") ?? native.getAttribute("stroke");
-      if (stroke && stroke !== "none") glyph.setAttribute("stroke", "currentColor");
-      svg.append(glyph);
-    }
-    return svg;
-  }
-  const path = document.createElementNS(svgNamespace, "path");
-  path.setAttribute("d", ICONS[name]);
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.7");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  svg.append(path);
-  return svg;
-}
 
 function isFromCard(element: Element, card: HTMLElement): boolean {
   return element.closest(X_CARD_SELECTOR) === card && !element.closest(X_QUOTE_SELECTOR);
@@ -162,7 +116,7 @@ export function createXPostControls(
   row.setAttribute(ACTION_ROW_ATTR, "");
   row.setAttribute("role", "group");
   row.setAttribute("aria-label", "Post actions");
-  const actions: Array<{ name: Icon; label: string; run: () => void }> = [
+  const actions: Array<{ name: "repost" | "like" | "dislike" | "bookmark" | "next"; label: string; run: () => void }> = [
     { name: "repost", label: "Repost", run: () => nativeControl(card(), "repost")?.click() },
     { name: "like", label: "Like", run: () => onDecision("like") },
     { name: "dislike", label: "Dislike", run: () => onDecision("notInterested") },
@@ -175,7 +129,8 @@ export function createXPostControls(
     button.title = label;
     button.setAttribute("aria-label", label);
     button.dataset.action = name;
-    button.append(makeXIcon(name), document.createElement("span"));
+    if (name === "next") button.append(createNextIcon());
+    button.append(document.createElement("span"));
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       if (event.isTrusted) run();
@@ -193,26 +148,30 @@ export function syncXPostControls(card: HTMLElement | null, footer: HTMLElement)
   for (const action of ["repost", "like", "dislike", "bookmark"] as const) {
     const button = row.querySelector<HTMLButtonElement>(`[data-action='${action}']`)!;
     button.hidden = !card;
-    if (action === "dislike") continue;
+    if (action === "dislike") {
+      replaceIcon(button, dislikeIcon?.cloneNode(true) as SVGSVGElement | undefined ?? null);
+      updateText(button.querySelector("span")!, dislikeIcon ? "" : "Dislike");
+      continue;
+    }
     const source = nativeControl(card, action);
     button.disabled = action !== "like" && (!source || source.getAttribute("aria-disabled") === "true");
     const count = nativeCount(source);
-    updateText(button.querySelector("span")!, count);
+    const icon = readXIcon(source);
+    updateText(button.querySelector("span")!, icon ? count : [button.title, count].filter(Boolean).join(" "));
     if (count) button.setAttribute("aria-description", count);
     else button.removeAttribute("aria-description");
     const selected = source?.getAttribute("aria-pressed") === "true" ||
       /^(unlike|unretweet|removeBookmark|unbookmark)$/.test(source?.dataset.testid ?? "");
     if (action === "bookmark") button.setAttribute("aria-pressed", String(selected));
     button.toggleAttribute("data-selected", selected);
-    const icon = makeXIcon(action, source);
-    const current = button.querySelector("svg")!;
-    if (!current.isEqualNode(icon)) current.replaceWith(icon);
+    replaceIcon(button, icon);
   }
 }
 
 export function installXPostMenu(
   currentCard: () => HTMLElement | null,
-  onStatus: (message: string) => void
+  onStatus: (message: string) => void,
+  onIcon: () => void
 ) {
   let observer: MutationObserver | undefined;
   let timeout: number | undefined;
@@ -269,7 +228,9 @@ export function installXPostMenu(
       const source = nativeControl(card, "share");
       const label = document.createElement("span");
       label.textContent = document.documentElement.lang.startsWith("es") ? "Compartir" : "Share";
-      shareItem.append(makeXIcon("share", source), label);
+      const shareIcon = readXIcon(source);
+      if (shareIcon) shareItem.append(shareIcon);
+      shareItem.append(label);
       shareItem.addEventListener("click", (click) => {
         if (!click.isTrusted || !isCurrent()) return;
         click.stopPropagation();
@@ -289,6 +250,11 @@ export function installXPostMenu(
       first.parentElement.insertBefore(shareItem, first);
       openTrigger = trigger;
       replaced = entries.filter(isXFeedbackMenuItem);
+      const icon = readXIcon(replaced[0]);
+      if (icon) {
+        dislikeIcon = icon;
+        onIcon();
+      }
       for (const item of replaced) item.setAttribute(REPLACED_ATTR, "");
     };
     observer = new MutationObserver(findMenu);
@@ -359,7 +325,6 @@ export const X_POST_CONTROLS_STYLE = `
   [${ACTION_ROW_ATTR}] button[data-action='repost']:is(:hover, [data-selected]):not(:disabled) { color: #00a67b; }
   [${ACTION_ROW_ATTR}] button[data-action='like']:is(:hover, [data-selected]) { color: #f91880; }
   [${ACTION_ROW_ATTR}] button[data-action='bookmark'][data-selected] { color: #1d9bf0; }
-  [${ACTION_ROW_ATTR}] button[data-selected]:is([data-action='like'], [data-action='bookmark']) path { fill: currentColor; }
   [${ACTION_ROW_ATTR}] button:disabled { cursor: default; opacity: .45; }
   [${ACTION_ROW_ATTR}] button[hidden], [${REPLACED_ATTR}] { display: none !important; }
   [${ACTION_ROW_ATTR}] svg, [${SHARE_ATTR}] svg { flex: none; width: 1.25rem; height: 1.25rem; }
