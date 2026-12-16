@@ -72,7 +72,7 @@ class CardFixture {
     return this.tag === "article" && selector.split(",").some((part) => part.includes("article") &&
       (part.includes("data-testid") ? !this.fallback : part.includes("role") ? this.fallback : true));
   }
-  override closest(selector: string): CardFixture | null {
+  closest(selector: string): CardFixture | null {
     if (selector.includes("quoteTweet") && this.secondary) return this;
     if (selector.includes("primaryColumn") || selector === "main") return this;
     if (this.matches(selector)) return this;
@@ -101,7 +101,7 @@ class LinkFixture extends CardFixture {
     this.secondary = secondary;
     this.textContent = "";
   }
-  closest(selector: string): CardFixture | null {
+  override closest(selector: string): CardFixture | null {
     if (selector.includes("quoteTweet") && this.secondary) return this;
     if (selector.includes("tweetText") && this.body) return this;
     if (selector.includes("article")) return this.owner;
