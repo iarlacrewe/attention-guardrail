@@ -1,16 +1,23 @@
 name: Verify Chrome extension
 
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      live_smoke_receipt:
+        description: "Signed-in X smoke receipt JSON. Required to promote an existing candidate from a version tag."
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   verify:
+    if: inputs.live_smoke_receipt == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    outputs:
-      artifact: ${{ steps.package.outputs.artifact }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,11 +43,11 @@ jobs:
           name: x-home-chromium-previews
           path: test-previews/*.png
           if-no-files-found: ignore
-      - name: Package verified Chrome build
+      - name: Package Chrome release candidate
         id: package
         if: >-
           github.event_name == 'push' &&
-          (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/v'))
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         shell: bash
         run: |
           version=$(node -p "require('./dist/chrome/manifest.json').version")
@@ -49,11 +56,6 @@ jobs:
             echo "Chrome manifest version $version differs from package version $package_version."
             exit 1
           fi
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Release tag $GITHUB_REF_NAME must match Chrome version v$version."
-            exit 1
-          fi
-
           cp LICENSE dist/chrome/
           npm run pack:chrome
           archive="attention-guardrail-chrome-v$version.zip"
@@ -61,8 +63,8 @@ jobs:
           unzip -tq "$archive"
           sha256sum "$archive" > "$archive.sha256"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
-          echo "artifact=attention-guardrail-chrome-v$version-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: Upload Chrome ZIP and checksum
+          echo "artifact=chrome-candidate-v$version-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Upload Chrome candidate ZIP and checksum
         if: steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
@@ -73,11 +75,14 @@ jobs:
           if-no-files-found: error
 
   submit-to-store:
-    needs: verify
     if: >-
-      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') &&
+      inputs.live_smoke_receipt != '' &&
       vars.CHROME_WEB_STORE_ENABLED == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 10
     environment: chrome-web-store
     concurrency:
@@ -92,13 +97,31 @@ jobs:
         env:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
-      - uses: actions/download-artifact@v4
-        with:
-          name: ${{ needs.verify.outputs.artifact }}
-          path: release
-      - name: Verify checksum
-        working-directory: release
-        run: sha256sum -c -- *.zip.sha256
+      - name: Verify and download the candidate tested on signed-in X
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RECEIPT: ${{ inputs.live_smoke_receipt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er '.version' src/manifest.chrome.json)
+          [[ "$GITHUB_REF_NAME" == "v$version" ]]
+          run_id=$(jq -er 'select(.check == "signed-in-x-home-v1" and .result == "passed")
+            | .candidate_run | select(type == "number" and . > 0 and floor == .)' <<< "$RECEIPT")
+          digest=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' <<< "$RECEIPT")
+
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" |
+            jq -e --arg sha "$GITHUB_SHA" --arg branch "$DEFAULT_BRANCH" '
+              .head_sha == $sha and .head_branch == $branch and .event == "push" and
+              .conclusion == "success" and .path == ".github/workflows/verify.yml"'
+
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+            --name "chrome-candidate-v$version-$GITHUB_SHA" --dir release
+          cd release
+          archive="attention-guardrail-chrome-v$version.zip"
+          sha256sum -c "$archive.sha256"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
       - name: Submit to the Chrome Web Store
         env:
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}

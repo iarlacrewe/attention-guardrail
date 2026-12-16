@@ -8,6 +8,7 @@ import unittest
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
+from live_x_smoke import assert_home_contract, check_next
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -104,6 +105,31 @@ class ExtensionTest(unittest.TestCase):
     def focused(self, id):
         expect(self.page.locator("[data-focusdeck-focused='true']")).to_have_id(f"post-{id}")
         expect(self.page.locator(f"#post-{id}")).to_be_visible()
+
+    def test_release_smoke_rejects_the_blank_feed_and_leaked_home_chrome(self):
+        self.start("?spanish&dark")
+        assert_home_contract(self.page)
+        check_next(self.page)
+        assert_home_contract(self.page)
+
+        with self.assertRaisesRegex(AssertionError, "exactly one visible focused post"):
+            self.page.locator("#post-102").evaluate("(el) => el.style.setProperty('display', 'none', 'important')")
+            assert_home_contract(self.page)
+        self.page.locator("#post-102").evaluate("(el) => el.style.removeProperty('display')")
+
+        with self.assertRaisesRegex(AssertionError, "native Home distractions"):
+            self.page.locator("aside[data-testid='sidebarColumn']").evaluate(
+                "(el) => el.style.setProperty('display', 'block', 'important')")
+            assert_home_contract(self.page)
+        self.page.locator("aside[data-testid='sidebarColumn']").evaluate("(el) => el.style.removeProperty('display')")
+
+        settings = self.page.locator("[data-focusdeck-home-nav] a[href='/settings'] svg")
+        with self.assertRaisesRegex(AssertionError, "inconsistent dimensions"):
+            settings.evaluate("(el) => el.style.setProperty('width', '7px', 'important')")
+            assert_home_contract(self.page)
+        with self.assertRaisesRegex(AssertionError, "must each show an icon"):
+            settings.evaluate("(el) => el.style.setProperty('display', 'none', 'important')")
+            assert_home_contract(self.page)
 
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")

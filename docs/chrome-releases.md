@@ -1,6 +1,20 @@
 # Chrome releases
 
-GitHub Actions runs type checks, unit tests, and Chromium browser tests. Successful pushes to the default branch and tags matching `v<version>` also produce a Chrome ZIP and SHA-256 checksum. Download the artifact from the workflow run. Its name includes the version and the source commit. Require the `verify` check in the repository's branch rules before merging to the default branch.
+GitHub Actions runs type checks, unit tests, and Chromium tests with the installed extension against controlled fixtures. A successful push to the default branch produces a **candidate** ZIP and SHA-256 checksum. Its artifact name includes the version and source commit. Require the `verify` check in the repository's branch rules before merging.
+
+## Validate a candidate on signed-in X
+
+Run the smoke test on the exact candidate ZIP before recommending the build for install or submitting it to the Store. Confirm that the two screenshots match the intended layout. Keep the screenshots and the browser profile local because they can contain account information. Keep the CI link and the successful receipt with the handoff. If signed-in testing is unavailable or fails, report the candidate as unverified on live X.
+
+On a desktop test machine, install the Playwright dependencies from the README. Use a dedicated browser profile so the X login can be reused. Run this command from the checkout for the candidate's commit:
+
+```sh
+python3 e2e/live_x_smoke.py /path/to/attention-guardrail-chrome-v1.3.0.zip \
+  --run-id 123456789 --profile "$HOME/.attention-guardrail-test-chrome" \
+  --output /path/to/new-private-smoke-results
+```
+
+This opens the unpacked candidate in a real browser and waits while you sign in and open For you. Later runs can add `--non-interactive`. The smoke test checks that a native post and composer appear, tabs and navigation match the expected layout, distractions stay hidden, and Next advances and increments the counter. It writes a failure screenshot when a check fails and creates `receipt.json` only after success. The fixture suite deliberately breaks the page to verify that these assertions catch the reported regressions.
 
 On macOS, extract the downloaded workflow artifact and verify the extension ZIP in Terminal from that directory.
 
@@ -14,7 +28,7 @@ For unpacked testing, extract the verified extension ZIP and select its director
 
 Use a **Private** Chrome Web Store listing with the Google account used on the target Mac in the publisher's trusted testers list. The Store signs the extension, and Chrome checks for updates automatically. GitHub builds the package. Chrome gets updates from the Store. [Chrome distribution](https://developer.chrome.com/docs/extensions/how-to/distribute) · [Private listing visibility](https://developer.chrome.com/docs/webstore/cws-dashboard-distribution)
 
-The publisher first creates the item and submits the verified ZIP in the Developer Dashboard with Private visibility. Once Google approves it, install it on the Mac with the trusted tester account. A Store installation may use a different extension ID from an unpacked prototype. Chrome keeps storage per extension, so confirm what needs carrying over before switching.
+The publisher first creates the item and submits a candidate that passed the live smoke test in the Developer Dashboard with Private visibility. Once Google approves it, install it on the Mac with the trusted tester account. A Store installation may use a different extension ID from an unpacked prototype. Chrome keeps storage per extension, so confirm what needs carrying over before switching.
 
 The Store item ID is `abomaefamfkfjjdjljpmoggpnnonjafh`.
 
@@ -27,6 +41,6 @@ The Store item ID is `abomaefamfkfjjdjljpmoggpnnonjafh`.
 
 ### Release an update
 
-Bump the Chrome manifest and package versions together. Merge the change into the default branch, then push a matching tag such as `v1.2.2` on that commit. CI runs the checks, builds the ZIP, and confirms the checksum before submitting the package to the existing Store item. Google reviews the update before it can reach Chrome. Regular branch pushes and pull requests do not submit updates.
+Bump the Chrome manifest and package versions together, then merge to the default branch. Run the live smoke test and review its screenshots. Push the matching version tag on the tested commit. Dispatch **Verify Chrome extension** against that tag with the contents of `receipt.json` as `live_smoke_receipt`. The submission job checks that the receipt points to a successful default-branch run for that exact commit and that the tested SHA-256 matches the candidate downloaded for submission. Google reviews the update before it can reach Chrome.
 
 Check the Store dashboard for the review and publication result. On Mac Chrome, confirm that the installed Store copy receives the new version and retains its settings. If an update regresses, disable submissions by clearing the repository variable and use the Store rollback option if available, or submit the previous working code with a new version number.
