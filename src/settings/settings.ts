@@ -18,10 +18,12 @@ function mustElement<T extends Element>(selector: string): T {
   return node;
 }
 
-function send<T>(message: RuntimeMessage): Promise<RuntimeResponse<T>> {
-  return browserApi.runtime.sendMessage(message as unknown as Parameters<typeof browserApi.runtime.sendMessage>[0]) as Promise<
-    RuntimeResponse<T>
-  >;
+async function send<T>(message: RuntimeMessage): Promise<RuntimeResponse<T>> {
+  try {
+    return await browserApi.runtime.sendMessage(message) as RuntimeResponse<T>;
+  } catch {
+    return { ok: false };
+  }
 }
 
 function toInt(value: string, fallback = 0): number {
@@ -129,7 +131,7 @@ function cacheThemeMode(mode: ThemeMode): void {
   try {
     localStorage.setItem(THEME_CACHE_KEY, mode);
   } catch {
-    // ignore localStorage failures
+    return;
   }
 }
 
@@ -149,7 +151,7 @@ function normalizeDailyLimits(limits: DailyLimitsConfig | null | undefined): Dai
     global: {
       maxPosts: Math.max(0, Math.floor(limits?.global.maxPosts || 0))
     },
-    perSite: { ...(limits?.perSite ?? {}) }
+    perSite: { ...limits?.perSite }
   };
 }
 
@@ -236,7 +238,7 @@ async function loadData(): Promise<void> {
   renderUsage();
 
   setDirty(false);
-  setStatus("No unsaved changes");
+  setStatus(configRes.ok && limitsRes.ok ? "No unsaved changes" : "Couldn't load all settings.");
 }
 
 for (const input of themeInputs) {
