@@ -161,6 +161,17 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 3")
         self.assertEqual(self.audit(), [])
 
+    def test_home_chrome_stays_hidden_after_reaching_the_daily_cap(self):
+        self.settings(sharedDailyLimit=2)
+        self.start("?spanish&dark&inlineSuggestions", post_count=2)
+        expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
+        check_next(self.page)
+        assert_home_contract(self.page)
+        self.action("Next")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
+        expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
+        expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
+
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
 

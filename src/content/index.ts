@@ -464,7 +464,7 @@ function enforcePostLimitExploreMode(): void {
   }
 
   setFeedLocked(false);
-  setAuxiliaryUiHidden(false);
+  setAuxiliaryUiHidden(true, true);
   for (const handle of adapter.getFeedItems()) {
     applyPostLimitStateForHandle(handle);
   }
@@ -877,7 +877,7 @@ function ensureFeedMutationObserver(): void {
           return;
         }
         const view = currentEngine?.getViewState() ?? null;
-        setAuxiliaryUiHidden(postLimitExploreMode ? false : isFeedRoute(window.location.href), true, view?.feedItems);
+        setAuxiliaryUiHidden(isFeedRoute(window.location.href), true, view?.feedItems);
 
         if (postLimitExploreMode) {
           enforcePostLimitExploreMode();

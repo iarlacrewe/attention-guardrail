@@ -86,6 +86,12 @@
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
+  if (query.has('inlineSuggestions')) {
+    const suggestions = document.createElement('aside');
+    suggestions.dataset.testid = 'whoToFollow';
+    suggestions.textContent = 'A quién seguir';
+    main.before(suggestions);
+  }
   if (query.has('liveLegacy')) {
     document.querySelector('header a[href="/settings"]').remove();
     document.body.style.fontFamily = 'Times';

@@ -38,3 +38,5 @@ Run `npm run typecheck`, `npm test`, and `npm run release:chrome`. The Chromium 
 The fixtures can prove layout and extension behavior against the modeled DOM. A signed-in desktop Chrome smoke test is still needed for X rollout variants and live native menu behavior.
 
 At the daily limit, automatic recovery can present the first committed post that is available on the initial feed scan. A post that X has yet to load can remain hidden until the allowance resets.
+
+Home keeps recommendations and other auxiliary modules hidden while limits restrict the feed to previously viewed posts. Profile, search, and detail routes remain readable after the Home allowance is exhausted.
