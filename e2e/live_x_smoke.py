@@ -1,11 +1,15 @@
 """Check a candidate ZIP against signed-in X without intercepting its network."""
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
+import subprocess
 from tempfile import TemporaryDirectory
+import time
 from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
@@ -21,7 +25,9 @@ DISTRACTIONS = re.compile(
 EXTRA_CHROME = (
     "[data-testid='sidebarColumn'], [data-testid='whoToFollow'], "
     "[data-testid='SideNav_NewTweet_Button'], [data-testid='GrokDrawer'], "
-    "[data-testid='DMDrawer'], [aria-label='Timeline: Trending now']"
+    "[data-testid='DMDrawer'], [aria-label='Timeline: Trending now'], "
+    "button[aria-label='Grok'], button[aria-label='Chat'], "
+    "[aria-label='Manage timelines'], [aria-label='Administrar cronologías']"
 )
 
 
@@ -40,7 +46,8 @@ def assert_home_contract(page):
         errors.append("the Home composer is missing")
     if page.locator(EXTRA_CHROME).filter(visible=True).count() or page.get_by_text(DISTRACTIONS).filter(visible=True).count():
         errors.append("native Home distractions are visible")
-    if page.get_by_role("searchbox").filter(visible=True).count():
+    if (page.get_by_role("searchbox").filter(visible=True).count() or
+            page.get_by_role("combobox", name=re.compile(r"search|búsqueda|buscar", re.I)).filter(visible=True).count()):
         errors.append("a native search box is visible on Home")
     tabs = page.locator("[role='tab'], [data-slot='xds-tabs-trigger']").filter(visible=True)
     if [label.strip().lower() for label in tabs.all_inner_texts()] not in (
@@ -55,22 +62,95 @@ def assert_home_contract(page):
         max(b[axis] for b in boxes) - min(b[axis] for b in boxes) > 1 for axis in ("x", "width", "height")
     ):
         errors.append("sidebar icons have inconsistent dimensions or alignment")
+    labels = page.locator(f":is({NAV}) > span").filter(visible=True)
+    label_boxes = [label.bounding_box() for label in labels.all()]
+    if len(label_boxes) != 3 or max(b["x"] for b in label_boxes) - min(b["x"] for b in label_boxes) > 1:
+        errors.append("sidebar labels are misaligned")
+    elif len(boxes) == 3 and all(boxes) and any(
+        abs(icon["y"] + icon["height"] / 2 - label["y"] - label["height"] / 2) > 1
+        for icon, label in zip(boxes, label_boxes)
+    ):
+        errors.append("sidebar icons and labels are not vertically aligned")
+    if [label.strip().lower() for label in labels.all_inner_texts()] not in (
+        ["search", "settings", "profile"], ["search", "settings", "perfil"]
+    ):
+        errors.append("sidebar must show Search, Settings and Profile in that order")
+    native_text = page.locator("[data-testid='tweetText'], [data-slot='tweet-text'], [data-testid='tweetTextarea_0']").first
+    if native_text.count():
+        font = native_text.evaluate("el => getComputedStyle(el).fontFamily")
+        for selector in ("[data-focusdeck-home-nav]", "[data-guardrail-post-metadata]", "[data-guardrail-usage] dd"):
+            if page.locator(selector).first.evaluate("el => getComputedStyle(el).fontFamily") != font:
+                errors.append("extension typography differs from native X text")
+                break
+    action_icons = page.locator("[data-guardrail-action-row] svg").filter(visible=True)
+    centers = action_icons.evaluate_all("els => els.map(el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; })")
+    if len(centers) == 5:
+        gaps = [b - a for a, b in zip(centers, centers[1:])]
+        if max(gaps) - min(gaps) > 1:
+            errors.append("post action icons are not evenly spaced")
     assert not errors, "; ".join(errors)
 
 
 def check_next(page):
     controls = page.get_by_role("group", name="Post actions", exact=True)
     metric = page.locator("[data-guardrail-usage] [data-metric='session']")
-    expect(metric).to_have_text(re.compile(r"^1\s*/"))
+    expect(metric).to_have_text(re.compile(r"^[1-9]\d*\s*/"))
+    current = int(metric.inner_text().split("/")[0])
+    daily = page.locator("[data-guardrail-usage] [data-metric='daily']")
+    daily_before = int(daily.inner_text().split("/")[0])
     post = page.locator(FOCUSED)
     before = post.evaluate("(el) => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")
     assert before, "The first post has no identifiable permalink"
     for label in ("Repost", "Like", "Dislike", "Bookmark", "Next"):
         expect(controls.get_by_role("button", name=label, exact=True)).to_be_in_viewport()
     controls.get_by_role("button", name="Next", exact=True).click()
-    expect(metric).to_have_text(re.compile(r"^2\s*/"))
+    expect(metric).to_have_text(re.compile(rf"^{current + 1}\s*/"))
+    expect(daily).to_have_text(re.compile(rf"^{daily_before + 1}\s*/"))
     after = post.evaluate("(el) => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")
     assert after and after != before, "Next did not advance to a different post"
+    page.wait_for_timeout(500)
+    expect(metric).to_have_text(re.compile(rf"^{current + 1}\s*/"))
+    expect(daily).to_have_text(re.compile(rf"^{daily_before + 1}\s*/"))
+
+
+@contextmanager
+def candidate_browser(playwright, profile, extension, output, manual_login):
+    flags = [f"--disable-extensions-except={extension}", f"--load-extension={extension}"]
+    if not manual_login:
+        context = playwright.chromium.launch_persistent_context(
+            profile, channel="chromium", headless=False, viewport={"width": 1440, "height": 900},
+            ignore_default_args=["--disable-extensions", "--use-mock-keychain", "--password-store=basic"], args=flags,
+        )
+        try:
+            yield context
+        finally:
+            context.close()
+        return
+    port_file = profile / "DevToolsActivePort"
+    port_file.unlink(missing_ok=True)
+    with (output / "browser.log").open("w") as log:
+        process = subprocess.Popen([
+            playwright.chromium.executable_path, f"--user-data-dir={profile}", "--remote-debugging-port=0",
+            "--no-first-run", "--no-default-browser-check", *flags, HOME,
+        ], stdout=log, stderr=log)
+        try:
+            deadline = time.monotonic() + 20
+            while not port_file.exists() and process.poll() is None and time.monotonic() < deadline:
+                time.sleep(.1)
+            assert process.poll() is None and port_file.exists(), "Manual Chrome did not start; see browser.log"
+            input("Sign in to X, open For you, then press Enter here. ")
+            port = int(port_file.read_text().splitlines()[0])
+            browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+            context = browser.contexts[0]
+            try:
+                yield context
+            finally:
+                context.close()
+                browser.close()
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=15)
 
 
 def main():
@@ -80,53 +160,78 @@ def main():
     parser.add_argument("--output", required=True, type=Path, help="A fresh private directory for screenshots and receipt")
     parser.add_argument("--profile", type=Path, help="Dedicated local test profile to retain the X login")
     parser.add_argument("--non-interactive", action="store_true", help="Use an already signed-in test profile")
+    parser.add_argument("--manual-login", action="store_true", help="Sign in manually before Playwright attaches to Chrome")
     args = parser.parse_args()
     if args.non_interactive and not args.profile:
         parser.error("--non-interactive requires a dedicated --profile")
+    if args.manual_login and (not args.profile or args.non_interactive):
+        parser.error("--manual-login requires --profile and cannot use --non-interactive")
     args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     digest = hashlib.sha256(args.zip.read_bytes()).hexdigest()
     with TemporaryDirectory(prefix="attention-guardrail-live-") as temp:
         root = Path(temp)
-        extension = root / "extension"
+        profile = args.profile.resolve() if args.profile else root / "profile"
+        profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = profile / "SingletonLock"
+        if lock.exists() or lock.is_symlink():
+            parser.error("Close the dedicated Chrome profile before running the smoke test")
+        extension = profile / "guardrail-candidate"
+        if extension.exists():
+            assert json.loads((extension / "manifest.json").read_text())["name"] == "Attention Guardrail"
+            shutil.rmtree(extension)
         with ZipFile(args.zip) as archive:
             archive.extractall(extension)
         manifest = json.loads((extension / "manifest.json").read_text())
         assert manifest["name"] == "Attention Guardrail" and manifest["manifest_version"] == 3
         with sync_playwright() as playwright:
-            context = playwright.chromium.launch_persistent_context(
-                args.profile or root / "profile", channel="chromium", headless=False, viewport={"width": 1440, "height": 900},
-                ignore_default_args=["--disable-extensions"],
-                args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}"],
-            )
-            try:
+            with candidate_browser(playwright, profile, extension, args.output, args.manual_login) as context:
                 page = context.pages[0]
+                page.set_viewport_size({"width": 1440, "height": 900})
                 page.set_default_timeout(15000)
-                page.goto(HOME)
-                if not args.non_interactive:
+                console = []
+                page.on("console", lambda message: console.append({"type": message.type, "text": message.text}))
+                page.on("pageerror", lambda error: console.append({"type": "pageerror", "text": str(error)}))
+                if not args.manual_login:
+                    page.goto(HOME)
+                if not args.non_interactive and not args.manual_login:
                     input("Sign in to X in the opened browser, open For you, then press Enter here. ")
-                expect(page).to_have_url(re.compile(r"^https://x\.com/home(?:[?#].*)?$"))
-                prompt = page.locator("#focusdeck-overlay-host").get_by_role("button", name="Start 10-post session")
-                prompt.click()
-                expect(page.locator(FOCUSED)).to_be_visible()
-                assert_home_contract(page)
-                page.screenshot(path=args.output / "first-post.png")
-                start_scroll = page.evaluate("window.scrollY")
-                page.mouse.move(20, 500)
-                page.mouse.wheel(0, 550)
-                page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-                expect(page.locator(FOCUSED)).to_be_in_viewport()
-                assert page.evaluate("window.scrollY") == start_scroll, "Home page scrolled outside the reader"
-                check_next(page)
-                assert_home_contract(page)
-                page.screenshot(path=args.output / "next-post.png")
-            except Exception:
-                page.screenshot(path=args.output / "failure.png")
-                raise
-            finally:
-                context.close()
+                try:
+                    run_home_check(page, args.output)
+                except Exception:
+                    page.screenshot(path=args.output / "failure.png")
+                    (args.output / "failure.html").write_text(page.content())
+                    raise
+                finally:
+                    (args.output / "console.json").write_text(json.dumps(console))
     receipt = {"candidate_run": args.run_id, "sha256": digest, "check": "signed-in-x-home-v1", "result": "passed"}
     (args.output / "receipt.json").write_text(json.dumps(receipt) + "\n")
     print(json.dumps(receipt))
+
+
+def run_home_check(page, output):
+    expect(page).to_have_url(re.compile(r"^https://x\.com/home(?:[?#].*)?$"))
+    prompt = page.locator("#focusdeck-overlay-host").get_by_role("button", name=re.compile(r"^Start \d+-post session$"))
+    expect(page.locator(FOCUSED).or_(prompt).filter(visible=True).first).to_be_visible(timeout=15000)
+    if prompt.is_visible():
+        prompt.click()
+    expect(page.locator(FOCUSED)).to_be_visible(timeout=15000)
+    assert_home_contract(page)
+    page.screenshot(path=output / "first-post.png")
+    start_scroll = page.evaluate("window.scrollY")
+    identity = page.locator(FOCUSED).get_attribute("data-focusdeck-id")
+    session = page.locator("[data-metric='session']").inner_text()
+    daily = page.locator("[data-metric='daily']").inner_text()
+    page.mouse.move(20, 500)
+    page.mouse.wheel(0, 550)
+    page.wait_for_timeout(500)
+    expect(page.locator(FOCUSED)).to_be_in_viewport()
+    assert page.evaluate("window.scrollY") == start_scroll, "Home page scrolled outside the reader"
+    expect(page.locator(FOCUSED)).to_have_attribute("data-focusdeck-id", identity)
+    expect(page.locator("[data-metric='session']")).to_have_text(session)
+    expect(page.locator("[data-metric='daily']")).to_have_text(daily)
+    check_next(page)
+    assert_home_contract(page)
+    page.screenshot(path=output / "next-post.png")
 
 
 if __name__ == "__main__":

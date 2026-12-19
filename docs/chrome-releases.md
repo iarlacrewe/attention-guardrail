@@ -1,6 +1,6 @@
 # Chrome releases
 
-GitHub Actions runs type checks, unit tests, and Chromium tests with the installed extension against controlled fixtures. A successful push to the default branch produces a **candidate** ZIP and SHA-256 checksum. Its artifact name includes the version and source commit. Require the `verify` check in the repository's branch rules before merging.
+GitHub Actions runs type checks, unit tests, and Chromium tests with the installed extension against controlled fixtures. A successful branch push produces a **candidate** ZIP and SHA-256 checksum, so a PR's exact package can be checked on live X before merge. Its artifact name includes the version and source commit. Store submission still requires a tested default-branch candidate. Require the `verify` check in the repository's branch rules before merging.
 
 ## Validate a candidate on signed-in X
 
@@ -11,10 +11,12 @@ On a desktop test machine, install the Playwright dependencies from the README. 
 ```sh
 python3 e2e/live_x_smoke.py /path/to/attention-guardrail-chrome-v1.3.0.zip \
   --run-id 123456789 --profile "$HOME/.attention-guardrail-test-chrome" \
-  --output /path/to/new-private-smoke-results
+  --output /path/to/new-private-smoke-results --manual-login
 ```
 
-This opens the unpacked candidate in a real browser and waits while you sign in and open For you. Later runs can add `--non-interactive`. The smoke test checks that a native post and composer appear, tabs and navigation match the expected layout, distractions stay hidden, and Next advances and increments the counter. It writes a failure screenshot when a check fails and creates `receipt.json` only after success. The fixture suite deliberately breaks the page to verify that these assertions catch the reported regressions.
+`--manual-login` opens Chrome for Testing for manual sign-in, then attaches Playwright after you press Enter. Close that dedicated browser before another run. On later runs, replace `--manual-login` with `--non-interactive` and keep the same `--profile` and Playwright browser installation. The profile retains X authentication and a fixed unpacked-extension directory so the extension's counters also persist. Automated launches use the macOS keychain used by manual Chrome, rather than Playwright's mock keychain. Do not switch this profile between regular Chrome and Chrome for Testing.
+
+The smoke test checks the native post and composer, tabs, navigation icons and labels, native typography, equal action-icon spacing, hidden distractions, neutral wheel input, and single session/daily increments on Next. It also works with an active session or a new session smaller than ten posts because of the remaining daily allowance. At least two posts must remain available for the check. Failures save a screenshot, DOM and console log locally; `receipt.json` is created only after success. Review both success screenshots before handoff. The fixture suite deliberately breaks the page to verify that these assertions catch regressions.
 
 On macOS, extract the downloaded workflow artifact and verify the extension ZIP in Terminal from that directory.
 

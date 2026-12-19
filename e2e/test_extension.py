@@ -5,10 +5,10 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
-from live_x_smoke import assert_home_contract, check_next
+from live_x_smoke import assert_home_contract, check_next, run_home_check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +16,7 @@ EXTENSION = ROOT / "dist" / "chrome"
 FEED = "https://x.com/home"
 FIXTURE = Path(__file__).with_name("feed.html")
 FIREFOX_FIXTURE = os.environ.get("FEED_BROWSER") == "firefox-fixture"
+NATIVE_ROUTES = {"/home", "/search", "/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/settings/account"}
 
 
 class ExtensionTest(unittest.TestCase):
@@ -62,7 +63,7 @@ class ExtensionTest(unittest.TestCase):
     @staticmethod
     def _route_fixture(route):
         url = urlparse(route.request.url)
-        if url.netloc == "x.com" and url.path in {"/home", "/search"}:
+        if url.netloc == "x.com" and url.path in NATIVE_ROUTES:
             route.fulfill(path=FIXTURE, content_type="text/html")
         else:
             route.abort()
@@ -73,7 +74,7 @@ class ExtensionTest(unittest.TestCase):
             route.abort()
             return
         base = self.extension_url
-        if url.path in {"/home", "/search"}:
+        if url.path in NATIVE_ROUTES:
             html = FIXTURE.read_text() + f'''
 <script type="module">
   import "{base}/background.js";
@@ -123,6 +124,17 @@ class ExtensionTest(unittest.TestCase):
             assert_home_contract(self.page)
         self.page.locator("aside[data-testid='sidebarColumn']").evaluate("(el) => el.style.removeProperty('display')")
 
+        nav = self.page.locator("[data-focusdeck-home-nav]")
+        with self.assertRaisesRegex(AssertionError, "typography differs"):
+            nav.evaluate("el => el.style.fontFamily = 'serif'")
+            assert_home_contract(self.page)
+        nav.evaluate("el => el.style.removeProperty('font-family')")
+        action = self.page.locator("[data-guardrail-action-row] button").first
+        with self.assertRaisesRegex(AssertionError, "not evenly spaced"):
+            action.evaluate("el => el.style.transform = 'translateX(20px)'")
+            assert_home_contract(self.page)
+        action.evaluate("el => el.style.removeProperty('transform')")
+
         settings = self.page.locator("[data-focusdeck-home-nav] a[href='/settings'] svg")
         with self.assertRaisesRegex(AssertionError, "inconsistent dimensions"):
             settings.evaluate("(el) => el.style.setProperty('width', '7px', 'important')")
@@ -131,8 +143,42 @@ class ExtensionTest(unittest.TestCase):
             settings.evaluate("(el) => el.style.setProperty('display', 'none', 'important')")
             assert_home_contract(self.page)
 
+    def test_release_smoke_reuses_an_active_session_without_resetting_counters(self):
+        self.start("?spanish&dark&liveLegacy")
+        with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:
+            run_home_check(self.page, Path(output))
+            run_home_check(self.page, Path(output))
+        expect(self.page.locator("[data-metric='session']")).to_have_text("3 / 10")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("3 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_release_smoke_starts_with_less_than_ten_posts_left_today(self):
+        self.page.goto(FEED)
+        self.settings(sharedDailyLimit=3)
+        with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:
+            run_home_check(self.page, Path(output))
+        expect(self.page.locator("[data-metric='session']")).to_have_text("2 / 3")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 3")
+        self.assertEqual(self.audit(), [])
+
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
+
+    def test_live_legacy_sidebar_typography_and_even_action_icons(self):
+        self.start("?spanish&dark&liveLegacy")
+        assert_home_contract(self.page)
+        native_font = self.page.locator("#post-101 [data-testid='tweetText']").evaluate(
+            "el => getComputedStyle(el).fontFamily")
+        for selector in ("[data-focusdeck-home-nav]", "[data-guardrail-post-metadata]",
+                         "[data-guardrail-usage] dd", "[data-guardrail-action-row] button"):
+            expect(self.page.locator(selector).first).to_have_css("font-family", native_font)
+        icons = self.page.locator("[data-guardrail-action-row] svg")
+        centers = icons.evaluate_all("els => els.map(el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; })")
+        self.assertEqual(len(centers), 5)
+        gaps = [b - a for a, b in zip(centers, centers[1:])]
+        self.assertLessEqual(max(gaps) - min(gaps), 1)
+        check_next(self.page)
+        self.assertEqual(self.audit(), [])
 
     def settings(self, **values):
         tab = self.context.new_page()
@@ -273,6 +319,113 @@ class ExtensionTest(unittest.TestCase):
         self.capture_home("x-profile-scroll")
         self.page.set_viewport_size({"width": 900, "height": 660})
         expect(usage).to_be_in_viewport(ratio=1)
+
+    def test_direct_profiles_tweet_and_search_do_not_start_or_charge_a_home_session(self):
+        for markup in ("", "&frame"):
+            for route in ("/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/search?q=technology"):
+                with self.subTest(markup=markup, route=route):
+                    separator = "&" if "?" in route else "?"
+                    self.page.goto("https://x.com" + route + separator + "spanish&dark" + markup)
+                    expect(self.page.locator("#post-101")).to_be_visible()
+                    expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+                    expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+                    expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+                    expect(self.overlay.get_by_role("button", name=re.compile(r"^Start "))).to_be_hidden()
+                    navigation = self.page.get_by_role("navigation", name="Primary")
+                    expect(navigation.get_by_role("link", name="Perfil")).to_have_attribute("href", "https://x.com/founder")
+                    self.page.mouse.move(750, 490)
+                    self.page.mouse.wheel(0, 550)
+                    self.page.wait_for_function("window.scrollY > 0")
+                    expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+                    self.page.reload()
+                    expect(self.page.locator("#post-101")).to_be_visible()
+                    expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+
+    def test_direct_route_round_trip_preserves_the_home_session_and_quota(self):
+        self.start("?spanish&dark")
+        for route in ("/someone", "/someone/status/101", "/search?q=technology"):
+            self.page.goto("https://x.com" + route)
+            expect(self.page.locator("#post-101")).to_be_visible()
+            expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+            expect(self.page.locator("[data-metric='daily']")).to_have_text("1 / 20")
+        self.page.goto(FEED + "?spanish&dark")
+        self.focused(101)
+        expect(self.page.locator("[data-metric='session']")).to_have_text("1 / 10")
+        check_next(self.page)
+        self.page.go_back()
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 20")
+        self.page.go_forward()
+        expect(self.page.locator("[data-focusdeck-focused='true']")).to_be_visible()
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 20")
+        assert_home_contract(self.page)
+        self.assertEqual(self.audit(), [])
+
+    def test_direct_profiles_tweet_and_search_stay_readable_after_the_daily_cap(self):
+        self.settings(sharedDailyLimit=2)
+        self.start(post_count=2)
+        self.action("Next")
+        self.focused(102)
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
+        for route in ("/someone", "/someone/status/101", "/search?q=technology"):
+            self.page.goto("https://x.com" + route)
+            expect(self.page.locator("#post-101")).to_be_visible()
+            expect(self.page.locator("#post-102")).to_be_visible()
+            expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
+            expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+            expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+            self.page.mouse.move(750, 490)
+            self.page.mouse.wheel(0, 550)
+            self.page.wait_for_function("window.scrollY > 0")
+
+    def test_x_settings_keeps_its_native_columns_without_a_usage_panel_overlap(self):
+        self.page.goto("https://x.com/settings/account?spanish&dark")
+        expect(self.page.get_by_role("heading", name="Account settings", exact=True)).to_be_visible()
+        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+        expect(self.page.locator("header[role='banner']")).to_be_visible()
+        expect(self.page.locator("[data-focusdeck-home-nav]")).to_have_count(0)
+        expect(self.page.locator("#settings-detail")).to_be_in_viewport(ratio=1)
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+        self.start("?spanish&dark")
+        self.page.evaluate("history.pushState(null, '', '/settings/account'); renderRoute()")
+        expect(self.page.get_by_role("heading", name="Account settings", exact=True)).to_be_visible()
+        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+        expect(self.page.locator("header[role='banner']")).to_be_visible()
+        self.page.go_back()
+        self.focused(101)
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("1 / 20")
+        assert_home_contract(self.page)
+        self.page.go_forward()
+        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+        expect(self.page.locator("#settings-detail")).to_be_in_viewport(ratio=1)
+
+    def test_direct_unavailable_post_keeps_native_error_without_spending_quota(self):
+        self.page.goto("https://x.com/someone/status/101?missingPost&spanish&dark")
+        expect(self.page.get_by_role("heading", name="Post unavailable", exact=True)).to_be_visible()
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+        expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+        expect(self.overlay.get_by_role("button", name=re.compile(r"^Start "))).to_be_hidden()
+        self.start("?spanish&dark")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("1 / 20")
+
+    def test_search_rejects_whitespace_and_encodes_special_characters_without_counting(self):
+        self.page.goto("https://x.com/someone?spanish&dark")
+        nav = self.page.get_by_role("navigation", name="Primary")
+        nav.get_by_role("button", name="Search", exact=True).click()
+        field = nav.get_by_role("searchbox", name="Search X")
+        field.fill("   ")
+        field.press("Enter")
+        expect(self.page).to_have_url("https://x.com/someone?spanish&dark")
+        expect(field).to_have_value("")
+        field.fill("  a&b #tag/é  ")
+        field.press("Enter")
+        expect(self.page.get_by_role("heading", name="Search results for a&b #tag/é", exact=True)).to_be_visible()
+        url = urlparse(self.page.url)
+        self.assertEqual(parse_qs(url.query)["q"], ["a&b #tag/é"])
+        self.assertEqual(url.fragment, "")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
 
     def test_post_actions_reuse_native_icons_and_show_timestamp_and_views(self):
         self.start("?spanish&dark")

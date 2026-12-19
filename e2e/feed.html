@@ -45,6 +45,11 @@
   :root.dark { color-scheme: light; }
   .dark body { background: #000; color: #e7e9ea; }
   .dark article { background: #000; }
+  body.native-settings header { position: fixed; inset: 1rem auto auto 1rem; width: 10rem; }
+  body.native-settings main { margin-inline: 12rem 1rem; max-width: none; }
+  body.native-settings [data-testid="primaryColumn"] { max-width: none; }
+  #settings-columns { display: grid; grid-template-columns: 1fr 1fr; min-width: 50rem; gap: 1rem; }
+  #settings-columns[hidden] { display: none; }
 </style>
 <header role="banner"><nav aria-label="Primary">
   <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
@@ -72,21 +77,36 @@
   </div>
   <button id="new-posts" type="button" data-testid="pillButton">Show 71 posts</button>
   <h1 id="result-heading" hidden></h1>
+  <div id="settings-columns" hidden>
+    <section><h1>Settings</h1><a href="/settings/account">Your account</a></section>
+    <section id="settings-detail"><h2>Account settings</h2><p>Manage account preferences.</p></section>
+  </div>
   <section id="feed" aria-label="Timeline: For you"></section>
 </section></div></main>
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
+  if (query.has('liveLegacy')) {
+    document.querySelector('header a[href="/settings"]').remove();
+    document.body.style.fontFamily = 'Times';
+    const nativeType = document.createElement('style');
+    nativeType.textContent = '[data-testid="tweetText"], [data-testid="tweetTextarea_0"] { font-family: TwitterChirp, -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }';
+    document.head.append(nativeType);
+  }
   let tablist = document.querySelector('[role="tablist"]');
   if (query.has('spanish')) document.documentElement.lang = 'es';
   if (query.has('virtual')) main.classList.add('virtual');
   if (query.has('dark')) document.documentElement.classList.add('dark');
   function renderRoute() {
     const home = location.pathname === '/home';
+    const settings = location.pathname.startsWith('/settings/');
+    document.body.classList.toggle('native-settings', settings);
+    document.getElementById('settings-columns').hidden = !settings;
+    main.hidden = settings;
     for (const id of ['feed-header', 'composer', 'new-posts']) document.getElementById(id).hidden = !home;
     const results = document.getElementById('result-heading');
-    results.hidden = location.pathname !== '/search';
-    results.textContent = `Search results for ${new URLSearchParams(location.search).get('q') ?? ''}`;
+    results.hidden = location.pathname !== '/search' && !query.has('missingPost');
+    results.textContent = query.has('missingPost') ? 'Post unavailable' : `Search results for ${new URLSearchParams(location.search).get('q') ?? ''}`;
     document.title = home ? 'X Home fixture' : (results.hidden ? 'Profile fixture' : 'Search fixture');
   }
   document.addEventListener('click', (event) => {
@@ -293,7 +313,7 @@
     insertPost(102);
     renderRoute();
   };
-  const count = query.has('short') ? 1 : 14;
+  const count = query.has('missingPost') ? 0 : query.has('short') ? 1 : 14;
   for (let i = 0; i < count; i++) insertPost(101 + i);
 </script>
 </html>

@@ -45,6 +45,8 @@ The browser tests load `dist/chrome` into an isolated Chromium profile. All X re
 
 Run the [signed-in X smoke test](docs/chrome-releases.md#validate-a-candidate-on-signed-in-x) before handing off a Chrome build for install. The fixtures cannot detect changes to the live X client.
 
+For the first X sign-in, use `--manual-login` with a dedicated `--profile`. Reuse that same profile and Chrome for Testing installation with `--non-interactive` afterward. Private test profiles and captures can be kept under the ignored `.local-testing/` directory.
+
 When Chrome cannot launch, `FEED_BROWSER=firefox-fixture npm run test:e2e` runs the same behavioral scenarios against the built scripts in Firefox, with Chrome messaging and storage emulated. Install that browser with `python3 -m playwright install firefox` first. This mode exercises real browser rendering and trusted inputs, while Chromium verifies loading the Manifest V3 extension itself.
 
 Based on [FocusDeck](https://github.com/makeavish/FocusDeck) at revision `526db0db9fba4b29518bdfabc663c56f4eb54ef5`. The upstream MIT license is included in `LICENSE`.
