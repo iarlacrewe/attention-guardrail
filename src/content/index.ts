@@ -787,8 +787,13 @@ function setAuxiliaryUiHidden(hidden: boolean, force = false, feedItems?: PostHa
     const hideAsNonFeedArticle = hasKnownFeedPosts && hasArticle && !isKnownPost;
     const hideAsPromotedModule = hasKnownFeedPosts && !hasArticle && cell.matches("[data-testid='placementTracking']") &&
       !cell.closest(X_CARD_SELECTOR);
+    const hasPost = cell.matches(X_CARD_SELECTOR) ||
+      Boolean(cell.querySelector(`${X_CARD_SELECTOR}, a[href*='/status/'], [data-href*='/status/']`));
+    const hideAsGrokPromotion = !hasPost && !cell.querySelector("[data-testid='tweetTextarea_0'], [data-slot='composer']") &&
+      Array.from(cell.querySelectorAll("button, [role='button'], button p, button span, [role='button'] p, [role='button'] span"))
+        .some((label) => /^(try grok bot|prueba en grok bot)$/i.test(label.textContent?.replace(/\s+/g, " ").trim() ?? ""));
 
-    if (hideAsNonFeedArticle || hideAsPromotedModule) {
+    if (hideAsNonFeedArticle || hideAsPromotedModule || hideAsGrokPromotion) {
       cell.setAttribute("data-focusdeck-hidden-ui", "true");
     }
   }

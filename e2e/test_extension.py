@@ -172,6 +172,28 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
         expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
 
+    def assert_grok_promotion_is_hidden(self, query):
+        self.start(query)
+        expect(self.page.locator("#grok-promotion")).to_be_hidden()
+        expect(self.page.locator("#post-101 [data-testid='tweetText']")).to_be_visible()
+        assert_home_contract(self.page)
+        self.page.evaluate("""() => {
+            const row = document.getElementById('grok-promotion').cloneNode(true);
+            row.id = 'late-grok-promotion';
+            row.removeAttribute('data-focusdeck-hidden-ui');
+            document.getElementById('feed').append(row);
+        }""")
+        expect(self.page.locator("#late-grok-promotion")).to_be_hidden()
+        check_next(self.page)
+        assert_home_contract(self.page)
+        self.assertEqual(self.audit(), [])
+
+    def test_legacy_grok_virtual_promotion_is_hidden_without_hiding_post_text(self):
+        self.assert_grok_promotion_is_hidden("?spanish&dark&grokPromotion")
+
+    def test_rebuilt_grok_virtual_promotion_is_hidden_without_hiding_post_text(self):
+        self.assert_grok_promotion_is_hidden("?frame&dark&grokPromotion")
+
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
 

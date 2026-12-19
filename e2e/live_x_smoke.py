@@ -46,9 +46,11 @@ def assert_home_contract(page):
         errors.append("the Home composer is missing")
     extra = page.locator(EXTRA_CHROME).filter(visible=True).evaluate_all(
         "els => els.map(el => el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.tagName)")
-    distractions = page.get_by_text(DISTRACTIONS).filter(visible=True).all_text_contents()
+    distractions = page.get_by_text(DISTRACTIONS).filter(visible=True).evaluate_all(
+        """els => els.filter(el => !el.closest("article[data-testid='tweet'], article[role='article'], [data-href*='/status/']"))
+          .map(el => el.textContent || "")""")
     if extra or distractions:
-        errors.append("native Home distractions are visible: " + ", ".join(extra + distractions))
+        errors.append("native Home distractions are visible: " + ", ".join(sorted(set(extra + distractions))))
     if (page.get_by_role("searchbox").filter(visible=True).count() or
             page.get_by_role("combobox", name=re.compile(r"search|búsqueda|buscar", re.I)).filter(visible=True).count()):
         errors.append("a native search box is visible on Home")

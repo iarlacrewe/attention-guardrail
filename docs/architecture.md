@@ -40,3 +40,5 @@ The fixtures can prove layout and extension behavior against the modeled DOM. A 
 At the daily limit, automatic recovery can present the first committed post that is available on the initial feed scan. A post that X has yet to load can remain hidden until the allowance resets.
 
 Home keeps recommendations and other auxiliary modules hidden while limits restrict the feed to previously viewed posts. Profile, search, and detail routes remain readable after the Home allowance is exhausted.
+
+Non-post Grok promotions can occupy virtual feed rows without ad wrappers. Home hides those prompts while preserving cells containing post permalinks or the composer.
