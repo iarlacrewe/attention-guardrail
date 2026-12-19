@@ -735,7 +735,9 @@ async function loadXSettings(): Promise<SiteSettings> {
 
 function syncXLayout(): void {
   const url = window.location.href;
-  applyXHomeLayout(siteSettings?.enabled === true && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
+  const pathname = new URL(url).pathname;
+  const nativeSettings = pathname === "/settings" || pathname.startsWith("/settings/");
+  applyXHomeLayout(siteSettings?.enabled === true && !nativeSettings && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
 }
 
 function setAuxiliaryUiHidden(hidden: boolean, force = false, feedItems?: PostHandle[]): void {
@@ -831,6 +833,9 @@ function ensureFeedMutationObserver(): void {
       if (hasXHomeNavigationMutation(records)) {
         syncXLayout();
         if (engine?.hasRoutePause() && isFeedRoute(window.location.href)) void resumeFromRoutePrompt();
+        else if (engine?.getPhase() === "active" && isFeedRoute(window.location.href) && isXHomeSurfaceReady()) {
+          applyFocusLayer(engine.getViewState());
+        }
       }
       return;
     }
