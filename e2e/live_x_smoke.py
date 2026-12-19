@@ -210,7 +210,7 @@ def main():
 
 def run_home_check(page, output):
     expect(page).to_have_url(re.compile(r"^https://x\.com/home(?:[?#].*)?$"))
-    prompt = page.locator("#focusdeck-overlay-host").get_by_role("button", name="Start 10-post session")
+    prompt = page.locator("#focusdeck-overlay-host").get_by_role("button", name=re.compile(r"^Start \d+-post session$"))
     expect(page.locator(FOCUSED).or_(prompt).filter(visible=True).first).to_be_visible(timeout=15000)
     if prompt.is_visible():
         prompt.click()

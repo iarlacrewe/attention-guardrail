@@ -151,6 +151,15 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-metric='daily']")).to_have_text("3 / 20")
         self.assertEqual(self.audit(), [])
 
+    def test_release_smoke_starts_with_less_than_ten_posts_left_today(self):
+        self.page.goto(FEED)
+        self.settings(sharedDailyLimit=3)
+        with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:
+            run_home_check(self.page, Path(output))
+        expect(self.page.locator("[data-metric='session']")).to_have_text("2 / 3")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 3")
+        self.assertEqual(self.audit(), [])
+
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
 
