@@ -8,7 +8,7 @@ import unittest
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
-from live_x_smoke import assert_home_contract, check_next
+from live_x_smoke import assert_home_contract, check_next, run_home_check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,6 +123,17 @@ class ExtensionTest(unittest.TestCase):
             assert_home_contract(self.page)
         self.page.locator("aside[data-testid='sidebarColumn']").evaluate("(el) => el.style.removeProperty('display')")
 
+        nav = self.page.locator("[data-focusdeck-home-nav]")
+        with self.assertRaisesRegex(AssertionError, "typography differs"):
+            nav.evaluate("el => el.style.fontFamily = 'serif'")
+            assert_home_contract(self.page)
+        nav.evaluate("el => el.style.removeProperty('font-family')")
+        action = self.page.locator("[data-guardrail-action-row] button").first
+        with self.assertRaisesRegex(AssertionError, "not evenly spaced"):
+            action.evaluate("el => el.style.transform = 'translateX(20px)'")
+            assert_home_contract(self.page)
+        action.evaluate("el => el.style.removeProperty('transform')")
+
         settings = self.page.locator("[data-focusdeck-home-nav] a[href='/settings'] svg")
         with self.assertRaisesRegex(AssertionError, "inconsistent dimensions"):
             settings.evaluate("(el) => el.style.setProperty('width', '7px', 'important')")
@@ -131,8 +142,33 @@ class ExtensionTest(unittest.TestCase):
             settings.evaluate("(el) => el.style.setProperty('display', 'none', 'important')")
             assert_home_contract(self.page)
 
+    def test_release_smoke_reuses_an_active_session_without_resetting_counters(self):
+        self.start("?spanish&dark&liveLegacy")
+        with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:
+            run_home_check(self.page, Path(output))
+            run_home_check(self.page, Path(output))
+        expect(self.page.locator("[data-metric='session']")).to_have_text("3 / 10")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("3 / 20")
+        self.assertEqual(self.audit(), [])
+
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
+
+    def test_live_legacy_sidebar_typography_and_even_action_icons(self):
+        self.start("?spanish&dark&liveLegacy")
+        assert_home_contract(self.page)
+        native_font = self.page.locator("#post-101 [data-testid='tweetText']").evaluate(
+            "el => getComputedStyle(el).fontFamily")
+        for selector in ("[data-focusdeck-home-nav]", "[data-guardrail-post-metadata]",
+                         "[data-guardrail-usage] dd", "[data-guardrail-action-row] button"):
+            expect(self.page.locator(selector).first).to_have_css("font-family", native_font)
+        icons = self.page.locator("[data-guardrail-action-row] svg")
+        centers = icons.evaluate_all("els => els.map(el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; })")
+        self.assertEqual(len(centers), 5)
+        gaps = [b - a for a, b in zip(centers, centers[1:])]
+        self.assertLessEqual(max(gaps) - min(gaps), 1)
+        check_next(self.page)
+        self.assertEqual(self.audit(), [])
 
     def settings(self, **values):
         tab = self.context.new_page()

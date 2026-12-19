@@ -1,6 +1,6 @@
 import { detectHomeTab } from "./following-bypass";
 import { X_CARD_SELECTOR } from "@/adapters/x-dom";
-import { readXIcon, replaceIcon } from "./x-icons";
+import { createSettingsIcon, readXIcon, replaceIcon } from "./x-icons";
 import { XReaderViewport, X_READER_STYLE } from "./x-reader";
 import { setXUsagePanel, X_USAGE_STYLE } from "./x-usage";
 import { ACTIONS_ATTR, createXPostControls, installXPostMenu, syncXPostControls, X_POST_CONTROLS_STYLE } from "./x-post-controls";
@@ -94,6 +94,9 @@ export const X_HOME_STYLE = `
     --guardrail-home-footer: 42px;
   }
   html[${X_HOME_ATTR}] { overscroll-behavior: none; }
+  html[${X_LAYOUT_ATTR}] :is([${NAV_ATTR}], [${ACTIONS_ATTR}], [data-guardrail-usage]) {
+    font-family: var(--guardrail-native-font, system-ui, sans-serif);
+  }
   html[${X_LAYOUT_ATTR}] main {
     display: block !important;
     width: 100% !important;
@@ -269,7 +272,7 @@ function syncSidebar(): void {
   const searchSource = headers.map((header) => header.querySelector("a[href='/explore'], a[href='/search'], [data-testid='AppTabBar_Explore_Link']")).find(Boolean);
   const settingsSource = headers.map((header) => header.querySelector("a[href='/settings'], [data-testid='AppTabBar_Settings_Link']")).find(Boolean);
   replaceIcon(sideNav.querySelector(`[${SEARCH_ATTR}] > button`)!, readXIcon(searchSource));
-  replaceIcon(sideNav.querySelector("a[href='/settings']")!, readXIcon(settingsSource));
+  replaceIcon(sideNav.querySelector("a[href='/settings']")!, readXIcon(settingsSource) ?? createSettingsIcon());
 }
 
 function clearTabStrip(): void {
@@ -333,6 +336,8 @@ export function isXHomeSurfaceReady(): boolean {
 function syncNativePalette(primary: Element): void {
   const root = document.documentElement;
   const ink = getComputedStyle(primary).color;
+  const nativeText = primary.querySelector("[data-testid='tweetText'], [data-slot='tweet-text'], [data-testid='tweetTextarea_0'], [data-slot='composer'] [contenteditable]");
+  const font = nativeText ? getComputedStyle(nativeText).fontFamily : "system-ui, sans-serif";
   let surface = "Canvas";
   for (let node: Element | null = primary; node; node = node.parentElement) {
     const background = getComputedStyle(node).backgroundColor;
@@ -340,7 +345,7 @@ function syncNativePalette(primary: Element): void {
     surface = background;
     break;
   }
-  for (const [property, value] of [["--guardrail-native-surface", surface], ["--guardrail-native-ink", ink]]) {
+  for (const [property, value] of [["--guardrail-native-surface", surface], ["--guardrail-native-ink", ink], ["--guardrail-native-font", font]]) {
     if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
   }
 }
@@ -351,6 +356,7 @@ function setPrimary(primary: Element | null): void {
     if (!primary) {
       document.documentElement.style.removeProperty("--guardrail-native-surface");
       document.documentElement.style.removeProperty("--guardrail-native-ink");
+      document.documentElement.style.removeProperty("--guardrail-native-font");
     }
   }
   activePrimary = primary;

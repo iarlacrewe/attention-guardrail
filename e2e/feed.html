@@ -77,6 +77,13 @@
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
+  if (query.has('liveLegacy')) {
+    document.querySelector('header a[href="/settings"]').remove();
+    document.body.style.fontFamily = 'Times';
+    const nativeType = document.createElement('style');
+    nativeType.textContent = '[data-testid="tweetText"], [data-testid="tweetTextarea_0"] { font-family: TwitterChirp, -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }';
+    document.head.append(nativeType);
+  }
   let tablist = document.querySelector('[role="tablist"]');
   if (query.has('spanish')) document.documentElement.lang = 'es';
   if (query.has('virtual')) main.classList.add('virtual');
