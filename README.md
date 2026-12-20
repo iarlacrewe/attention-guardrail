@@ -10,7 +10,7 @@ Attention Guardrail helps you reduce distractions while browsing. It gives X Hom
 
 The post’s action row is ordered Repost, Bookmark, Like, Dislike, Next. The posting time and available view count sit above the row. Open the post’s three-dot menu for Share. Wheel and trackpad input leave the feed on the same post. A post taller than the viewport can be read by scrolling inside the post. If X is still loading another post, use **Next** to try again.
 
-Every signed-in X page keeps Home, Search, Settings and Profile in the sidebar. Search opens X’s native Explore page and search field.
+Supported signed-in X pages keep Home, Search, Settings and Profile in the sidebar. Search opens X’s native Explore page and search field. Direct links to profiles, posts/media, search, settings, the composer and display controls remain available. Other app sections redirect to Home. Login and account-recovery flows stay native.
 
 The default cap is 20 posts a day across sessions. It resets at midnight. Choose a session size when you open **For You** or **Following**. X Home is the only page that counts towards the post limits. On X you can see your post counts, active time in the current tab’s visit, and total active time this calendar week.
 

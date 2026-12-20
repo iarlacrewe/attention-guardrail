@@ -19,6 +19,7 @@ const TAB_ALLOWED_ATTR = "data-guardrail-home-tab-allowed";
 const NATIVE_NAV_ATTR = "data-guardrail-native-sidebar";
 const NAV_ITEM_ATTR = "data-guardrail-nav-item";
 const SETTINGS_COLUMNS_ATTR = "data-guardrail-settings-columns";
+const MEDIA_ATTR = "data-guardrail-media";
 const PROFILE_SELECTOR = "a[data-testid='AppTabBar_Profile_Link'], a[data-slot='profile-link']";
 const HEADER_SELECTOR = "header, [role='banner'], nav[aria-label='Primary' i], nav[aria-label='Principal' i], [data-testid='primaryNavigation'], [role='navigation'][aria-label='Primary' i]";
 const POST_TRIGGER_SELECTOR = "[data-testid='SideNav_NewTweet_Button'], [data-testid='SideNav_AccountSwitcher_Button'], a[href='/compose/post'], a[href^='/compose/post?']";
@@ -141,8 +142,25 @@ export const X_HOME_STYLE = `
     min-width: 0 !important;
     flex: 1 1 0 !important;
   }
+  html[${MEDIA_ATTR}] {
+    --guardrail-media-left: max(12rem, calc((100vw - 69rem) / 2 + 12rem));
+    --guardrail-media-top: 0px;
+  }
+  html[${MEDIA_ATTR}] [${NAV_ATTR}] { background: var(--guardrail-native-surface, Canvas); border-radius: 1rem; }
+  html[${MEDIA_ATTR}] [data-guardrail-usage] { display: none !important; }
+  html[${MEDIA_ATTR}] [role='dialog']:not(:has([role='dialog'])) {
+    position: absolute !important;
+    inset: var(--guardrail-media-top) 0 0 var(--guardrail-media-left) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+  }
+  html[${MEDIA_ATTR}] [data-testid='swipe-to-dismiss'] > div { max-width: 100% !important; }
+  html[${MEDIA_ATTR}] [data-testid='swipe-to-dismiss'] img { object-fit: contain !important; }
   @media (max-width: 1080px) {
     html[${SETTINGS_COLUMNS_ATTR}] { --guardrail-settings-left: 5rem; }
+    html[${MEDIA_ATTR}] { --guardrail-media-left: 5rem; }
     html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}]:has(svg) span { display: none; }
     html[${X_LAYOUT_ATTR}] [${NAV_ITEM_ATTR}]:not(:has(svg)) { font-size: .875rem; }
   }
@@ -161,6 +179,7 @@ export const X_HOME_STYLE = `
   }
   @media (max-width: 860px) {
     html[${SETTINGS_COLUMNS_ATTR}] { --guardrail-settings-left: .5rem; }
+    html[${MEDIA_ATTR}] { --guardrail-media-left: 0px; --guardrail-media-top: 3rem; }
     html[${X_LAYOUT_ATTR}] [${NAV_ATTR}] {
       position: relative !important;
       inset: auto;
@@ -336,6 +355,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
     if (!root.hasAttribute(X_LAYOUT_ATTR)) return;
     root.removeAttribute(X_LAYOUT_ATTR);
     root.removeAttribute(SETTINGS_COLUMNS_ATTR);
+    root.removeAttribute(MEDIA_ATTR);
     setPrimary(null);
     setXUsagePanel(null);
     sideNav?.remove();
@@ -355,6 +375,10 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   root.setAttribute(X_LAYOUT_ATTR, "");
   if (settings && !nativePrimary) root.setAttribute(SETTINGS_COLUMNS_ATTR, "");
   else root.removeAttribute(SETTINGS_COLUMNS_ATTR);
+  const media = /\/status\/\d+\/(?:photo|video)\/\d+\/?$/.test(pathname) ||
+    /^\/[a-z\d_]{1,15}\/(?:photo|header_photo)\/?$/i.test(pathname);
+  if (media) root.setAttribute(MEDIA_ATTR, "");
+  else root.removeAttribute(MEDIA_ATTR);
   setPrimary(settings && !nativePrimary ? null : primary);
   if (settings && !nativePrimary && primary) syncNativePalette(primary);
   setXUsagePanel(settings ? null : primary);

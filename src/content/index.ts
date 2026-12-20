@@ -8,6 +8,7 @@ import { DeckEngine, type DeckViewState } from "@/core/deck-engine";
 import { resolveSessionStartConfig } from "@/core/session-config";
 import { installKeyboardShortcuts } from "@/content/keyboard";
 import { isReaderArrowScroll } from "@/content/x-reader";
+import { classifyXRoute } from "@/content/x-routes";
 import { installTrackpadDecisions } from "@/content/trackpad";
 import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, isXHomeSurfaceReady, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
 import { setXDailyProgress, setXPostProgress } from "@/content/x-usage";
@@ -36,7 +37,7 @@ import type { DailyContext, RuntimeMessage, RuntimeResponse, SiteSettings } from
 import type { DailyUsage, SessionConfig, SessionSnapshot } from "@/types/session";
 
 const xAdapter = new XAdapter();
-const adapter = xAdapter.isSupportedUrl(window.location.href) ? xAdapter : null;
+const adapter = classifyXRoute(window.location.href) !== "external" && xAdapter.isSupportedUrl(window.location.href) ? xAdapter : null;
 
 const FOCUS_STYLE_ID = "focusdeck-native-layer-style";
 const dispatcher = new ActionDispatcher();
@@ -735,7 +736,13 @@ async function loadXSettings(): Promise<SiteSettings> {
 
 function syncXLayout(): void {
   const url = window.location.href;
-  applyXHomeLayout(siteSettings?.enabled === true && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
+  applyXHomeLayout(siteSettings?.enabled === true && classifyXRoute(url) !== "auth" && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
+}
+
+function redirectUnsupportedXRoute(): boolean {
+  if (!siteSettings?.enabled || classifyXRoute(window.location.href) !== "redirect") return false;
+  window.location.replace(new URL("/home", window.location.href).href);
+  return true;
 }
 
 function setAuxiliaryUiHidden(hidden: boolean, force = false, feedItems?: PostHandle[]): void {
@@ -1556,6 +1563,7 @@ async function handleRouteChange(): Promise<void> {
     clearFocusLayer();
     setFeedLocked(false);
   }
+  if (redirectUnsupportedXRoute()) return;
   setAdUnitsHidden(true);
   syncXLayout();
 
@@ -1911,6 +1919,9 @@ async function bootstrap(): Promise<void> {
     return;
   }
 
+  siteSettings = await loadXSettings();
+  if (redirectUnsupportedXRoute()) return;
+
   ensureOverlay();
   ensureFocusLayerStyle();
   setPopupScrollLocked(false);
@@ -1926,7 +1937,6 @@ async function bootstrap(): Promise<void> {
   registerRouteFallbackWatcher();
   registerMessageHandlers();
   applyThemeModeFromConfig(await getSessionConfig());
-  siteSettings = await loadXSettings();
   setAdUnitsHidden(true);
   syncXLayout();
   if (!isFeedRoute(window.location.href) && siteSettings.enabled) {

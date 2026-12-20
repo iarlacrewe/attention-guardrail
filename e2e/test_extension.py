@@ -18,6 +18,13 @@ FEED = "https://x.com/home"
 FIXTURE = Path(__file__).with_name("feed.html")
 FIREFOX_FIXTURE = os.environ.get("FEED_BROWSER") == "firefox-fixture"
 NATIVE_ROUTES = {"/home", "/search", "/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/settings", "/settings/account", "/settings/privacy_and_safety", "/settings/notifications", "/settings/explore", "/explore", "/someone/media", "/someone/followers", "/someone/status/101/analytics"}
+DIRECT_NATIVE_ROUTES = {"/search-advanced", "/hashtag/test", "/explore/tabs/trending", "/compose/post", "/compose/drafts", "/i/display",
+                        "/someone/with_replies", "/someone/following", "/someone/photo", "/someone/header_photo", "/founder/photo", "/compose/post/unsent/drafts"}
+REDIRECT_ROUTES = {"/", "/home/", "/notifications", "/notifications/mentions", "/messages", "/grok", "/i/history", "/i/bookmarks",
+                   "/i/lists/123", "/i/communities", "/unknown/section", "/someone/unknown", "/someone/status/101/unknown"}
+AUTH_ROUTES = {"/i/flow/login", "/account/access", "/oauth/authorize"}
+STATUS_FIXTURE = r"/(?:founder|someone|i/web)/status/\d+(?:/(?:photo/\d+|video/\d+|analytics|quotes|retweets|likes))?"
+
 
 
 class ExtensionTest(unittest.TestCase):
@@ -64,7 +71,7 @@ class ExtensionTest(unittest.TestCase):
     @staticmethod
     def _route_fixture(route):
         url = urlparse(route.request.url)
-        if url.netloc == "x.com" and (url.path in NATIVE_ROUTES or re.fullmatch(r"/(?:founder|someone)/status/\d+(?:/analytics)?", url.path)):
+        if url.netloc == "x.com" and (url.path in NATIVE_ROUTES | DIRECT_NATIVE_ROUTES | REDIRECT_ROUTES | AUTH_ROUTES or re.fullmatch(STATUS_FIXTURE, url.path)):
             route.fulfill(path=FIXTURE, content_type="text/html")
         else:
             route.abort()
@@ -75,7 +82,7 @@ class ExtensionTest(unittest.TestCase):
             route.abort()
             return
         base = self.extension_url
-        if (url.path in NATIVE_ROUTES or re.fullmatch(r"/(?:founder|someone)/status/\d+(?:/analytics)?", url.path)):
+        if (url.path in NATIVE_ROUTES | DIRECT_NATIVE_ROUTES | REDIRECT_ROUTES | AUTH_ROUTES or re.fullmatch(STATUS_FIXTURE, url.path)):
             html = FIXTURE.read_text() + f'''
 <script type="module">
   import "{base}/background.js";
@@ -609,6 +616,90 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
         assert_home_contract(self.page)
 
+    def test_direct_supported_pages_keep_navigation_without_charging_home(self):
+        routes = sorted(DIRECT_NATIVE_ROUTES) + ["/someone/status/101/photo/1", "/someone/status/101/video/1", "/i/web/status/101/photo/1"]
+        for width in [1440, 900]:
+            self.page.set_viewport_size({"width": width, "height": 900})
+            for route in routes:
+                with self.subTest(width=width, route=route):
+                    self.page.goto("https://x.com" + route)
+                    expect(self.page).to_have_url("https://x.com" + route)
+                    self.assert_simple_navigation()
+                    expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+                    expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+                    expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+                    self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width + 1)
+
+    def test_direct_media_view_keeps_sidebar_and_native_controls_clear(self):
+        for width in [1440, 900, 760]:
+            for route in ["/someone/status/101/photo/1", "/someone/photo"]:
+                with self.subTest(width=width, route=route):
+                    self.page.set_viewport_size({"width": width, "height": 900})
+                    self.page.goto("https://x.com" + route)
+                    self.assert_simple_navigation()
+                    nav = self.page.locator("[data-focusdeck-home-nav]").bounding_box()
+                    viewer = self.page.locator("#media-dialog").bounding_box()
+                    if width > 860:
+                        self.assertGreaterEqual(viewer["x"], nav["x"] + nav["width"])
+                    else:
+                        self.assertGreaterEqual(viewer["y"], nav["y"] + nav["height"])
+                    expect(self.page.locator("[data-guardrail-usage]")).to_be_hidden()
+                    expect(self.page.get_by_role("img", name="Native photo")).to_be_visible()
+                    close = self.page.get_by_role("button", name="Close media", exact=True)
+                    expect(close).to_be_in_viewport(ratio=1)
+                    close.click()
+                    expect(self.page.locator("#media-layer")).to_be_hidden()
+                    expect(self.page.locator("[data-guardrail-usage]")).to_be_visible()
+                    expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
+    def test_unsupported_direct_urls_redirect_home_without_spending_quota(self):
+        for route in sorted(REDIRECT_ROUTES):
+            with self.subTest(route=route):
+                self.page.goto("https://x.com" + route)
+                expect(self.page).to_have_url(FEED)
+                self.assert_simple_navigation()
+                expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
+                expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+        self.page.reload()
+        expect(self.page).to_have_url(FEED)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
+    def test_unsupported_spa_routes_restore_home_without_counting_the_other_page(self):
+        self.start()
+        self.page.evaluate("history.pushState(null, '', '/messages'); renderRoute()")
+        expect(self.page).to_have_url(FEED)
+        self.focused(101)
+        expect(self.page.locator("[data-metric=session]")).to_have_text("1 / 10")
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assert_simple_navigation()
+        self.assertEqual(self.audit(), [])
+
+    def test_disabled_extension_leaves_unsupported_direct_urls_native(self):
+        tab = self.context.new_page()
+        tab.goto(f"{self.extension_url}/settings/settings.html")
+        expect(tab.locator("#usageSummary")).to_contain_text("viewed today")
+        tab.evaluate("chrome.storage.local.set({'focusdeck:site-settings': {x: {enabled: false}}})")
+        tab.close()
+        self.page.bring_to_front()
+        self.page.goto("https://x.com/messages")
+        self.page.wait_for_timeout(250)
+        expect(self.page).to_have_url("https://x.com/messages")
+        expect(self.page.locator("[data-focusdeck-home-nav]")).to_have_count(0)
+        expect(self.page.locator("header[role=banner]")).to_be_visible()
+
+    def test_authentication_urls_remain_native_and_login_can_transition_to_home(self):
+        for route in sorted(AUTH_ROUTES):
+            with self.subTest(route=route):
+                self.page.goto("https://x.com" + route)
+                self.page.wait_for_timeout(250)
+                expect(self.page).to_have_url("https://x.com" + route)
+                expect(self.page.locator("[data-focusdeck-home-nav]")).to_have_count(0)
+                expect(self.page.locator("header[role=banner]")).to_be_visible()
+        self.page.evaluate("history.pushState(null, '', '/home'); renderRoute()")
+        self.assert_simple_navigation()
+        expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
     def test_connected_x_routes_keep_the_same_sidebar_and_do_not_count_posts(self):
         routes = ["/explore", "/search?q=test", "/settings", "/settings/account", "/settings/privacy_and_safety",
                   "/settings/notifications", "/settings/explore", "/someone", "/someone/media", "/someone/followers",
@@ -632,6 +723,7 @@ class ExtensionTest(unittest.TestCase):
 
     def test_signed_in_release_gate_checks_native_routes_and_restores_home(self):
         self.start("?spanish&dark")
+        self.page.locator("#post-101").evaluate("el => el.insertAdjacentHTML('beforeend', '<a href=\"/founder/status/101/photo/1\">Photo</a>')")
         with TemporaryDirectory(prefix="guardrail-native-smoke-") as output:
             check_native_routes(self.page, Path(output))
         expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")

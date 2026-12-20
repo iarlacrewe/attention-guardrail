@@ -50,6 +50,16 @@
   body.native-settings [data-testid="primaryColumn"] { max-width: none; }
   #settings-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
   #settings-columns[hidden] { display: none; }
+  #media-layer { position: fixed; inset: 0; z-index: 3; background: #242c30; }
+  #media-layer[hidden] { display: none; }
+  #media-dialog { position: relative; width: 100vw; height: 100%; min-width: 600px; overflow: hidden; }
+  #media-row { display: flex; width: 100%; height: 100%; }
+  #media-pane { position: relative; flex: 1; min-width: 0; }
+  #media-pane [data-testid='swipe-to-dismiss'] { height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #media-pane img { width: 100%; height: 100%; object-fit: cover; }
+  #media-close { position: absolute; top: 12px; left: 12px; }
+  #media-comments { flex: none; width: 350px; padding-top: 1rem; background: black; }
+  @media (max-width: 1100px) { #media-comments { display: none; } }
 </style>
 <header role="banner"><nav aria-label="Primary">
   <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
@@ -86,6 +96,12 @@
   </div>
   <section id="feed" aria-label="Timeline: For you"></section>
 </section></div></main>
+<div role="dialog" id="media-layer" hidden><div role="dialog" id="media-dialog"><div id="media-row">
+  <div id="media-pane"><div data-testid="swipe-to-dismiss"><div style="width:869px;height:85vh">
+    <img alt="Native photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='900'%3E%3Crect width='900' height='900' fill='white'/%3E%3C/svg%3E">
+  </div></div><button id="media-close">Close media</button></div>
+  <section id="media-comments"><h2>Native replies</h2></section>
+</div></div></div>
 <script>
   const query = new URLSearchParams(location.search);
   const main = document.querySelector('#feed');
@@ -108,6 +124,7 @@
   if (query.has('dark')) document.documentElement.classList.add('dark');
   function renderRoute() {
     const home = location.pathname === '/home';
+    document.getElementById('media-layer').hidden = !(/\/(?:photo|header_photo)$|\/(?:photo|video)\/\d+$/.test(location.pathname));
     const settings = location.pathname.startsWith('/settings') && location.pathname !== '/settings/explore';
     const explore = location.pathname === '/explore' || location.pathname === '/settings/explore';
     document.getElementById('native-search').hidden = !explore && location.pathname !== '/search';
@@ -132,6 +149,11 @@
     history.pushState(null, '', profile.href);
     renderRoute();
   });
+  document.getElementById('media-close').onclick = () => {
+    const target = location.pathname.includes('/status/') ? location.pathname.replace(/\/(?:photo|video)\/\d+$/, '') : '/someone';
+    history.pushState(null, '', target);
+    renderRoute();
+  };
   window.addEventListener('popstate', renderRoute);
   renderRoute();
   if (query.has('spanish')) {

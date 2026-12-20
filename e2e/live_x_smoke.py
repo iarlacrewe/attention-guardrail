@@ -132,6 +132,7 @@ def assert_sidebar_contract(page):
     for link in links.all():
         expect(link).to_be_in_viewport(ratio=1)
         expect(link.locator("svg")).to_be_visible()
+        assert link.evaluate("el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && el.contains(hit); }"), "A native overlay blocks the sidebar"
     expect(nav.locator("input")).to_have_count(0)
     for native in page.locator("[role='banner'], [data-testid='sidebarColumn'], [data-testid='GrokDrawer'], [data-testid='DMDrawer']").all():
         expect(native).to_be_hidden()
@@ -144,16 +145,20 @@ def check_native_routes(page, output, known_posts=None):
     detail = page.locator(FOCUSED).evaluate(
         "el => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")
     assert profile and detail, "Profile and post links must be available for the route check"
+    media_links = page.locator("main a[href*='/status/'][href*='/photo/'], main a[href*='/status/'][href*='/video/']").evaluate_all("els => els.map(el => el.href)")
     seen_home = set(known_posts or [])
     seen_home.add(page.locator(FOCUSED).get_attribute("data-focusdeck-id"))
     results = []
 
-    def return_home():
+    def return_home(destination=None):
         nonlocal daily, session
         before_daily = int(daily.split("/")[0])
         before_session = int(session.split("/")[0])
         page.set_viewport_size({"width": 1440, "height": 900})
-        page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
+        if destination:
+            page.goto(destination)
+        else:
+            page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
         expect(page).to_have_url(HOME)
         expect(page.locator(FOCUSED)).to_be_visible()
         page.wait_for_timeout(500)
@@ -173,7 +178,11 @@ def check_native_routes(page, output, known_posts=None):
 
     routes = [("explore", "/explore"), ("explore-settings", "/settings/explore"),
               ("account-settings", "/settings/account"), ("profile", profile),
-              ("detail", detail), ("search", "/search?q=technology&src=typed_query")]
+              ("detail", detail), ("search", "/search?q=technology&src=typed_query"),
+              ("advanced-search", "/search-advanced"), ("profile-photo", profile.rstrip("/") + "/photo"),
+              ("compose", "/compose/post"), ("display", "/i/display")]
+    if media_links:
+        routes.append(("post-media", media_links[0]))
     for name, url in routes:
         page.set_viewport_size({"width": 1440, "height": 900})
         page.goto(url if url.startswith("https://") else "https://x.com" + url)
@@ -191,12 +200,18 @@ def check_native_routes(page, output, known_posts=None):
         for size, width, height in [("desktop", 1440, 900), ("compact", 900, 660)]:
             page.set_viewport_size({"width": width, "height": height})
             assert_sidebar_contract(page)
+            if name in ("profile-photo", "post-media"):
+                expect(page.locator("[data-guardrail-usage]")).to_be_hidden()
+                viewer = page.locator("[role='dialog']:not(:has([role='dialog']))").filter(visible=True).last.bounding_box()
+                nav = page.locator("[data-focusdeck-home-nav]").bounding_box()
+                assert viewer and nav and viewer["x"] >= nav["x"] + nav["width"], "The media viewer overlaps the sidebar"
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), name + " overflows horizontally"
             page.screenshot(path=output / (name + "-" + size + ".png"), animations="disabled")
         results.append({"route": name, "native_page_count_unchanged": True})
         if name == "explore-settings":
             return_home()
-    return_home()
+    return_home("https://x.com/messages?guardrail=smoke")
+    results.append({"route": "unsupported-direct-url", "redirected_home": True})
     page.screenshot(path=output / "home-return.png", animations="disabled")
     (output / "routes.json").write_text(json.dumps(results, indent=2))
 
