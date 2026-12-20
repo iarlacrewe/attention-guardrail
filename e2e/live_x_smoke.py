@@ -61,25 +61,25 @@ def assert_home_contract(page):
         errors.append("Home must show only For you and Following")
     icons = page.locator(f":is({NAV}) svg").filter(visible=True)
     boxes = [icon.bounding_box() for icon in icons.all()]
-    if len(boxes) != 3 or any(not b or b["width"] <= 0 or b["height"] <= 0 for b in boxes):
-        errors.append("Search, Settings and Profile must each show an icon")
+    if len(boxes) != 4 or any(not b or b["width"] <= 0 or b["height"] <= 0 for b in boxes):
+        errors.append("Home, Search, Settings and Profile must each show an icon")
     elif any(
         max(b[axis] for b in boxes) - min(b[axis] for b in boxes) > 1 for axis in ("x", "width", "height")
     ):
         errors.append("sidebar icons have inconsistent dimensions or alignment")
     labels = page.locator(f":is({NAV}) > span").filter(visible=True)
     label_boxes = [label.bounding_box() for label in labels.all()]
-    if len(label_boxes) != 3 or max(b["x"] for b in label_boxes) - min(b["x"] for b in label_boxes) > 1:
+    if len(label_boxes) != 4 or max(b["x"] for b in label_boxes) - min(b["x"] for b in label_boxes) > 1:
         errors.append("sidebar labels are misaligned")
-    elif len(boxes) == 3 and all(boxes) and any(
+    elif len(boxes) == 4 and all(boxes) and any(
         abs(icon["y"] + icon["height"] / 2 - label["y"] - label["height"] / 2) > 1
         for icon, label in zip(boxes, label_boxes)
     ):
         errors.append("sidebar icons and labels are not vertically aligned")
     if [label.strip().lower() for label in labels.all_inner_texts()] not in (
-        ["search", "settings", "profile"], ["search", "settings", "perfil"]
+        ["home", "search", "settings", "profile"], ["home", "search", "settings", "perfil"]
     ):
-        errors.append("sidebar must show Search, Settings and Profile in that order")
+        errors.append("sidebar must show Home, Search, Settings and Profile in that order")
     native_text = page.locator("[data-testid='tweetText'], [data-slot='tweet-text'], [data-testid='tweetTextarea_0']").first
     if native_text.count():
         font = native_text.evaluate("el => getComputedStyle(el).fontFamily")
@@ -106,7 +106,9 @@ def check_next(page):
     post = page.locator(FOCUSED)
     before = post.evaluate("(el) => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")
     assert before, "The first post has no identifiable permalink"
-    for label in ("Repost", "Like", "Dislike", "Bookmark", "Next"):
+    labels = ["Repost", "Bookmark", "Like", "Dislike", "Next"]
+    assert controls.get_by_role("button").evaluate_all("els => els.map(el => el.getAttribute('aria-label'))") == labels, "Post actions are in the wrong order"
+    for label in labels:
         expect(controls.get_by_role("button", name=label, exact=True)).to_be_in_viewport()
     controls.get_by_role("button", name="Next", exact=True).click()
     expect(metric).to_have_text(re.compile(rf"^{current + 1}\s*/"))
@@ -116,6 +118,66 @@ def check_next(page):
     page.wait_for_timeout(500)
     expect(metric).to_have_text(re.compile(rf"^{current + 1}\s*/"))
     expect(daily).to_have_text(re.compile(rf"^{daily_before + 1}\s*/"))
+
+
+def assert_sidebar_contract(page):
+    nav = page.locator("[data-focusdeck-home-nav]")
+    links = nav.get_by_role("link")
+    expect(links).to_have_count(4)
+    assert links.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))") in (
+        ["Home", "Search", "Settings", "Profile"], ["Home", "Search", "Settings", "Perfil"]
+    ), "The sidebar changed between X routes"
+    for name, href in [("Home", "/home"), ("Search", "/explore"), ("Settings", "/settings")]:
+        expect(nav.get_by_role("link", name=name, exact=True)).to_have_attribute("href", href)
+    for link in links.all():
+        expect(link).to_be_in_viewport(ratio=1)
+        expect(link.locator("svg")).to_be_visible()
+    expect(nav.locator("input")).to_have_count(0)
+    for native in page.locator("[role='banner'], [data-testid='sidebarColumn'], [data-testid='GrokDrawer'], [data-testid='DMDrawer']").all():
+        expect(native).to_be_hidden()
+
+
+def check_native_routes(page, output):
+    daily = page.locator("[data-metric='daily']").inner_text()
+    session = page.locator("[data-metric='session']").inner_text()
+    profile = page.locator("[data-guardrail-profile]").get_attribute("href")
+    detail = page.locator(FOCUSED).evaluate(
+        "el => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")
+    assert profile and detail, "Profile and post links must be available for the route check"
+    routes = [("explore", "/explore"), ("explore-settings", "/settings/explore"),
+              ("account-settings", "/settings/account"), ("profile", profile),
+              ("detail", detail), ("search", "/search?q=technology&src=typed_query")]
+    for name, url in routes:
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.goto(url if url.startswith("https://") else "https://x.com" + url)
+        expect(page.locator("main")).to_be_visible()
+        assert_sidebar_contract(page)
+        expect(page.locator(FOCUSED)).to_have_count(0)
+        expect(page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+        if name in ("account-settings", "explore-settings"):
+            expect(page.locator("[data-guardrail-usage]")).to_have_count(0)
+        else:
+            expect(page.locator("[data-metric='daily']")).to_have_text(daily)
+        if name == "explore":
+            search = page.get_by_role("searchbox").or_(page.get_by_role("combobox", name=re.compile(r"search|buscar|búsqueda", re.I)))
+            expect(search.filter(visible=True).first).to_be_visible()
+        for size, width, height in [("desktop", 1440, 900), ("compact", 900, 660)]:
+            page.set_viewport_size({"width": width, "height": height})
+            assert_sidebar_contract(page)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), name + " overflows horizontally"
+            page.screenshot(path=output / (name + "-" + size + ".png"), animations="disabled")
+        if name == "explore-settings":
+            page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
+            expect(page).to_have_url(HOME)
+            expect(page.locator("[data-metric='daily']")).to_have_text(daily)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
+    expect(page).to_have_url(HOME)
+    expect(page.locator(FOCUSED)).to_be_visible()
+    expect(page.locator("[data-metric='daily']")).to_have_text(daily)
+    expect(page.locator("[data-metric='session']")).to_have_text(session)
+    assert_home_contract(page)
+    page.screenshot(path=output / "home-return.png", animations="disabled")
 
 
 @contextmanager
@@ -202,6 +264,7 @@ def main():
                     input("Sign in to X in the opened browser, open For you, then press Enter here. ")
                 try:
                     run_home_check(page, args.output)
+                    check_native_routes(page, args.output)
                 except Exception:
                     page.screenshot(path=args.output / "failure.png")
                     (args.output / "failure.html").write_text(page.content())

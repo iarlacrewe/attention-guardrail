@@ -735,9 +735,7 @@ async function loadXSettings(): Promise<SiteSettings> {
 
 function syncXLayout(): void {
   const url = window.location.href;
-  const pathname = new URL(url).pathname;
-  const nativeSettings = pathname === "/settings" || pathname.startsWith("/settings/");
-  applyXHomeLayout(siteSettings?.enabled === true && !nativeSettings && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
+  applyXHomeLayout(siteSettings?.enabled === true && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
 }
 
 function setAuxiliaryUiHidden(hidden: boolean, force = false, feedItems?: PostHandle[]): void {

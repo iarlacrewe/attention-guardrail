@@ -48,7 +48,7 @@
   body.native-settings header { position: fixed; inset: 1rem auto auto 1rem; width: 10rem; }
   body.native-settings main { margin-inline: 12rem 1rem; max-width: none; }
   body.native-settings [data-testid="primaryColumn"] { max-width: none; }
-  #settings-columns { display: grid; grid-template-columns: 1fr 1fr; min-width: 50rem; gap: 1rem; }
+  #settings-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
   #settings-columns[hidden] { display: none; }
 </style>
 <header role="banner"><nav aria-label="Primary">
@@ -77,8 +77,11 @@
   </div>
   <button id="new-posts" type="button" data-testid="pillButton">Show 71 posts</button>
   <h1 id="result-heading" hidden></h1>
+  <form id="native-search" action="/search" role="search" hidden><input type="search" name="q" aria-label="Search X" required></form>
+  <a id="explore-settings" href="/settings/explore" hidden>Explore settings</a>
+  <div role="dialog" aria-label="Explore settings" id="explore-dialog" hidden><a href="/explore">Close Explore settings</a></div>
   <div id="settings-columns" hidden>
-    <section><h1>Settings</h1><a href="/settings/account">Your account</a></section>
+    <section><h1>Settings</h1><a href="/settings/account">Your account</a><a href="/settings/privacy_and_safety">Privacy and safety</a><a href="/settings/notifications">Notification settings</a></section>
     <section id="settings-detail"><h2>Account settings</h2><p>Manage account preferences.</p></section>
   </div>
   <section id="feed" aria-label="Timeline: For you"></section>
@@ -105,8 +108,15 @@
   if (query.has('dark')) document.documentElement.classList.add('dark');
   function renderRoute() {
     const home = location.pathname === '/home';
-    const settings = location.pathname.startsWith('/settings/');
+    const settings = location.pathname.startsWith('/settings') && location.pathname !== '/settings/explore';
+    const explore = location.pathname === '/explore' || location.pathname === '/settings/explore';
+    document.getElementById('native-search').hidden = !explore && location.pathname !== '/search';
+    document.getElementById('explore-settings').hidden = !explore;
+    document.getElementById('explore-dialog').hidden = location.pathname !== '/settings/explore';
     document.body.classList.toggle('native-settings', settings);
+    const primary = document.querySelector('#page-frame > section');
+    if (settings) primary.removeAttribute('data-testid');
+    else primary.setAttribute('data-testid', 'primaryColumn');
     document.getElementById('settings-columns').hidden = !settings;
     main.hidden = settings;
     for (const id of ['feed-header', 'composer', 'new-posts']) document.getElementById(id).hidden = !home;

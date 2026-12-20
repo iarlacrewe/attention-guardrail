@@ -4,7 +4,7 @@ GitHub Actions runs type checks, unit tests, and Chromium tests with the install
 
 ## Validate a candidate on signed-in X
 
-Run the smoke test on the exact candidate ZIP before recommending the build for install or submitting it to the Store. Confirm that the two screenshots match the intended layout. Keep the screenshots and the browser profile local because they can contain account information. Keep the CI link and the successful receipt with the handoff. If signed-in testing is unavailable or fails, report the candidate as unverified on live X.
+Run the smoke test on the exact candidate ZIP before recommending the build for install or submitting it to the Store. Confirm that the Home and native-route screenshots match the intended layout. Keep the screenshots and the browser profile local because they can contain account information. Keep the CI link and the successful receipt with the handoff. If signed-in testing is unavailable or fails, report the candidate as unverified on live X.
 
 On a desktop test machine, install the Playwright dependencies from the README. Use a dedicated browser profile so the X login can be reused. Run this command from the checkout for the candidate's commit:
 
@@ -16,7 +16,7 @@ python3 e2e/live_x_smoke.py /path/to/attention-guardrail-chrome-v1.3.0.zip \
 
 `--manual-login` opens Chrome for Testing for manual sign-in, then attaches Playwright after you press Enter. Close that dedicated browser before another run. On later runs, replace `--manual-login` with `--non-interactive` and keep the same `--profile` and Playwright browser installation. The profile retains X authentication and a fixed unpacked-extension directory so the extension's counters also persist. Automated launches use the macOS keychain used by manual Chrome, rather than Playwright's mock keychain. Do not switch this profile between regular Chrome and Chrome for Testing.
 
-The smoke test checks the native post and composer, tabs, navigation icons and labels, native typography, equal action-icon spacing, hidden distractions, neutral wheel input, and single session/daily increments on Next. It also works with an active session or a new session smaller than ten posts because of the remaining daily allowance. At least two posts must remain available for the check. Failures save a screenshot, DOM and console log locally; `receipt.json` is created only after success. Review both success screenshots before handoff. The fixture suite deliberately breaks the page to verify that these assertions catch regressions.
+The smoke test checks the native post and composer, tabs, navigation icons and labels, native typography, equal action-icon spacing, hidden distractions, neutral wheel input, and single session/daily increments on Next. It also works with an active session or a new session smaller than ten posts because of the remaining daily allowance. At least two posts must remain available for the check. Failures save a screenshot, DOM and console log locally; `receipt.json` is created only after success. The check also visits native Explore, Explore settings, account settings, profile, detail and search at desktop and compact sizes, checks the four-item sidebar and hidden native rails, and returns Home without changing counters. Review all success screenshots before handoff. The fixture suite deliberately breaks the page to verify that these assertions catch regressions.
 
 On macOS, extract the downloaded workflow artifact and verify the extension ZIP in Terminal from that directory.
 

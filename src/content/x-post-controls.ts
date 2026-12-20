@@ -117,9 +117,9 @@ export function createXPostControls(
   row.setAttribute("aria-label", "Post actions");
   const actions: Array<{ name: "repost" | "like" | "dislike" | "bookmark" | "next"; label: string; run: () => void }> = [
     { name: "repost", label: "Repost", run: () => nativeControl(card(), "repost")?.click() },
+    { name: "bookmark", label: "Bookmark", run: () => nativeControl(card(), "bookmark")?.click() },
     { name: "like", label: "Like", run: () => onDecision("like") },
     { name: "dislike", label: "Dislike", run: () => onDecision("notInterested") },
-    { name: "bookmark", label: "Bookmark", run: () => nativeControl(card(), "bookmark")?.click() },
     { name: "next", label: "Next", run: onNext }
   ];
   for (const { name, label, run } of actions) {
