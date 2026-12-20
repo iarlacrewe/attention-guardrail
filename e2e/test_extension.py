@@ -1,5 +1,6 @@
 """Load the shipped Manifest V3 build in Chrome and exercise it on a local X fixture."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -634,6 +635,17 @@ class ExtensionTest(unittest.TestCase):
         with TemporaryDirectory(prefix="guardrail-native-smoke-") as output:
             check_native_routes(self.page, Path(output))
         expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_release_gate_counts_new_home_posts_after_x_refreshes_but_not_native_pages(self):
+        self.start()
+        self.page.evaluate("sessionStorage.setItem('nextHomeFirstId', '201')")
+        with TemporaryDirectory(prefix="guardrail-fresh-home-") as output:
+            check_native_routes(self.page, Path(output))
+            results = json.loads((Path(output) / "routes.json").read_text())
+        self.assertEqual([entry["new_post_charged"] for entry in results if entry["route"] == "home-return"], [1, 1])
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("3 / 20")
+        expect(self.page.locator("[data-metric=session]")).to_have_text("3 / 10")
         self.assertEqual(self.audit(), [])
 
     def test_explore_settings_and_account_settings_history_keep_sidebar_and_home_link(self):

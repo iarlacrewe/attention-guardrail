@@ -137,13 +137,40 @@ def assert_sidebar_contract(page):
         expect(native).to_be_hidden()
 
 
-def check_native_routes(page, output):
+def check_native_routes(page, output, known_posts=None):
     daily = page.locator("[data-metric='daily']").inner_text()
     session = page.locator("[data-metric='session']").inner_text()
     profile = page.locator("[data-guardrail-profile]").get_attribute("href")
     detail = page.locator(FOCUSED).evaluate(
         "el => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")
     assert profile and detail, "Profile and post links must be available for the route check"
+    seen_home = set(known_posts or [])
+    seen_home.add(page.locator(FOCUSED).get_attribute("data-focusdeck-id"))
+    results = []
+
+    def return_home():
+        nonlocal daily, session
+        before_daily = int(daily.split("/")[0])
+        before_session = int(session.split("/")[0])
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
+        expect(page).to_have_url(HOME)
+        expect(page.locator(FOCUSED)).to_be_visible()
+        page.wait_for_timeout(500)
+        current_daily = page.locator("[data-metric='daily']").inner_text()
+        current_session = page.locator("[data-metric='session']").inner_text()
+        charged = int(current_daily.split("/")[0]) - before_daily
+        assert charged in (0, 1) and int(current_session.split("/")[0]) - before_session == charged, "Home return charged inconsistent counters"
+        identity = page.locator(FOCUSED).get_attribute("data-focusdeck-id")
+        assert identity and (charged == 0 or identity not in seen_home), "Home return counted a previously viewed post again"
+        seen_home.add(identity)
+        daily, session = current_daily, current_session
+        page.wait_for_timeout(500)
+        expect(page.locator("[data-metric='daily']")).to_have_text(daily)
+        expect(page.locator("[data-metric='session']")).to_have_text(session)
+        assert_home_contract(page)
+        results.append({"route": "home-return", "new_post_charged": charged})
+
     routes = [("explore", "/explore"), ("explore-settings", "/settings/explore"),
               ("account-settings", "/settings/account"), ("profile", profile),
               ("detail", detail), ("search", "/search?q=technology&src=typed_query")]
@@ -166,18 +193,12 @@ def check_native_routes(page, output):
             assert_sidebar_contract(page)
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), name + " overflows horizontally"
             page.screenshot(path=output / (name + "-" + size + ".png"), animations="disabled")
+        results.append({"route": name, "native_page_count_unchanged": True})
         if name == "explore-settings":
-            page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
-            expect(page).to_have_url(HOME)
-            expect(page.locator("[data-metric='daily']")).to_have_text(daily)
-    page.set_viewport_size({"width": 1440, "height": 900})
-    page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
-    expect(page).to_have_url(HOME)
-    expect(page.locator(FOCUSED)).to_be_visible()
-    expect(page.locator("[data-metric='daily']")).to_have_text(daily)
-    expect(page.locator("[data-metric='session']")).to_have_text(session)
-    assert_home_contract(page)
+            return_home()
+    return_home()
     page.screenshot(path=output / "home-return.png", animations="disabled")
+    (output / "routes.json").write_text(json.dumps(results, indent=2))
 
 
 @contextmanager
@@ -263,8 +284,8 @@ def main():
                 if not args.non_interactive and not args.manual_login:
                     input("Sign in to X in the opened browser, open For you, then press Enter here. ")
                 try:
-                    run_home_check(page, args.output)
-                    check_native_routes(page, args.output)
+                    home_posts = run_home_check(page, args.output)
+                    check_native_routes(page, args.output, home_posts)
                 except Exception:
                     page.screenshot(path=args.output / "failure.png")
                     (args.output / "failure.html").write_text(page.content())
@@ -300,6 +321,7 @@ def run_home_check(page, output):
     check_next(page)
     assert_home_contract(page)
     page.screenshot(path=output / "next-post.png")
+    return {identity, page.locator(FOCUSED).get_attribute("data-focusdeck-id")}
 
 
 if __name__ == "__main__":
