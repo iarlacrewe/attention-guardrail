@@ -45,9 +45,7 @@ jobs:
           if-no-files-found: ignore
       - name: Package Chrome release candidate
         id: package
-        if: >-
-          github.event_name == 'push' &&
-          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        if: github.event_name == 'push'
         shell: bash
         run: |
           version=$(node -p "require('./dist/chrome/manifest.json').version")

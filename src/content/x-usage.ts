@@ -39,8 +39,8 @@ export const X_USAGE_STYLE = `
   }
   [${PANEL_ATTR}] dl { margin: 0; display: grid; gap: .8rem; }
   [${PANEL_ATTR}] dl > div { display: grid; gap: .15rem; }
-  [${PANEL_ATTR}] dt { opacity: .72; font: 400 .75rem/1.2 system-ui, sans-serif; }
-  [${PANEL_ATTR}] dd { margin: 0; font: 650 1rem/1.25 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  [${PANEL_ATTR}] dt { opacity: .72; font: 400 .75rem/1.2 var(--guardrail-native-font, system-ui, sans-serif); }
+  [${PANEL_ATTR}] dd { margin: 0; font: 650 1rem/1.25 var(--guardrail-native-font, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
   @media (max-width: 1040px) {
     [${PANEL_ATTR}] {
       position: sticky;

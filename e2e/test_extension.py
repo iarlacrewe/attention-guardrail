@@ -1,14 +1,15 @@
 """Load the shipped Manifest V3 build in Chrome and exercise it on a local X fixture."""
 
+import json
 import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import expect, sync_playwright
-from live_x_smoke import assert_home_contract, check_next
+from live_x_smoke import assert_home_contract, check_next, check_native_routes, run_home_check
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,6 +17,14 @@ EXTENSION = ROOT / "dist" / "chrome"
 FEED = "https://x.com/home"
 FIXTURE = Path(__file__).with_name("feed.html")
 FIREFOX_FIXTURE = os.environ.get("FEED_BROWSER") == "firefox-fixture"
+NATIVE_ROUTES = {"/home", "/search", "/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/settings", "/settings/account", "/settings/privacy_and_safety", "/settings/notifications", "/settings/explore", "/explore", "/someone/media", "/someone/followers", "/someone/status/101/analytics"}
+DIRECT_NATIVE_ROUTES = {"/search-advanced", "/hashtag/test", "/explore/tabs/trending", "/compose/post", "/compose/drafts", "/i/display",
+                        "/someone/with_replies", "/someone/following", "/someone/photo", "/someone/header_photo", "/founder/photo", "/compose/post/unsent/drafts"}
+REDIRECT_ROUTES = {"/", "/home/", "/notifications", "/notifications/mentions", "/messages", "/grok", "/i/history", "/i/bookmarks",
+                   "/i/lists/123", "/i/communities", "/unknown/section", "/someone/unknown", "/someone/status/101/unknown"}
+AUTH_ROUTES = {"/i/flow/login", "/account/access", "/oauth/authorize"}
+STATUS_FIXTURE = r"/(?:founder|someone|i/web)/status/\d+(?:/(?:photo/\d+|video/\d+|analytics|quotes|retweets|likes))?"
+
 
 
 class ExtensionTest(unittest.TestCase):
@@ -62,7 +71,7 @@ class ExtensionTest(unittest.TestCase):
     @staticmethod
     def _route_fixture(route):
         url = urlparse(route.request.url)
-        if url.netloc == "x.com" and url.path in {"/home", "/search"}:
+        if url.netloc == "x.com" and (url.path in NATIVE_ROUTES | DIRECT_NATIVE_ROUTES | REDIRECT_ROUTES | AUTH_ROUTES or re.fullmatch(STATUS_FIXTURE, url.path)):
             route.fulfill(path=FIXTURE, content_type="text/html")
         else:
             route.abort()
@@ -73,7 +82,7 @@ class ExtensionTest(unittest.TestCase):
             route.abort()
             return
         base = self.extension_url
-        if url.path in {"/home", "/search"}:
+        if (url.path in NATIVE_ROUTES | DIRECT_NATIVE_ROUTES | REDIRECT_ROUTES | AUTH_ROUTES or re.fullmatch(STATUS_FIXTURE, url.path)):
             html = FIXTURE.read_text() + f'''
 <script type="module">
   import "{base}/background.js";
@@ -123,6 +132,17 @@ class ExtensionTest(unittest.TestCase):
             assert_home_contract(self.page)
         self.page.locator("aside[data-testid='sidebarColumn']").evaluate("(el) => el.style.removeProperty('display')")
 
+        nav = self.page.locator("[data-focusdeck-home-nav]")
+        with self.assertRaisesRegex(AssertionError, "typography differs"):
+            nav.evaluate("el => el.style.fontFamily = 'serif'")
+            assert_home_contract(self.page)
+        nav.evaluate("el => el.style.removeProperty('font-family')")
+        action = self.page.locator("[data-guardrail-action-row] button").first
+        with self.assertRaisesRegex(AssertionError, "not evenly spaced"):
+            action.evaluate("el => el.style.transform = 'translateX(20px)'")
+            assert_home_contract(self.page)
+        action.evaluate("el => el.style.removeProperty('transform')")
+
         settings = self.page.locator("[data-focusdeck-home-nav] a[href='/settings'] svg")
         with self.assertRaisesRegex(AssertionError, "inconsistent dimensions"):
             settings.evaluate("(el) => el.style.setProperty('width', '7px', 'important')")
@@ -131,8 +151,83 @@ class ExtensionTest(unittest.TestCase):
             settings.evaluate("(el) => el.style.setProperty('display', 'none', 'important')")
             assert_home_contract(self.page)
 
+    def test_dutch_home_and_localized_profile_link_pass_the_release_check(self):
+        self.start("?dutch&dark&liveLegacy")
+        assert_home_contract(self.page)
+        with TemporaryDirectory(prefix="guardrail-dutch-smoke-") as output:
+            check_native_routes(self.page, Path(output))
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_release_smoke_reuses_an_active_session_without_resetting_counters(self):
+        self.start("?spanish&dark&liveLegacy")
+        with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:
+            run_home_check(self.page, Path(output))
+            run_home_check(self.page, Path(output))
+        expect(self.page.locator("[data-metric='session']")).to_have_text("3 / 10")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("3 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_release_smoke_starts_with_less_than_ten_posts_left_today(self):
+        self.page.goto(FEED)
+        self.settings(sharedDailyLimit=3)
+        with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:
+            run_home_check(self.page, Path(output))
+        expect(self.page.locator("[data-metric='session']")).to_have_text("2 / 3")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 3")
+        self.assertEqual(self.audit(), [])
+
+    def test_home_chrome_stays_hidden_after_reaching_the_daily_cap(self):
+        self.settings(sharedDailyLimit=2)
+        self.start("?spanish&dark&inlineSuggestions", post_count=2)
+        expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
+        check_next(self.page)
+        assert_home_contract(self.page)
+        self.action("Next")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
+        expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
+        expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
+
+    def assert_grok_promotion_is_hidden(self, query):
+        self.start(query)
+        expect(self.page.locator("#grok-promotion")).to_be_hidden()
+        expect(self.page.locator("#post-101 [data-testid='tweetText']")).to_be_visible()
+        assert_home_contract(self.page)
+        self.page.evaluate("""() => {
+            const row = document.getElementById('grok-promotion').cloneNode(true);
+            row.id = 'late-grok-promotion';
+            row.removeAttribute('data-focusdeck-hidden-ui');
+            document.getElementById('feed').append(row);
+        }""")
+        expect(self.page.locator("#late-grok-promotion")).to_be_hidden()
+        check_next(self.page)
+        assert_home_contract(self.page)
+        self.assertEqual(self.audit(), [])
+
+    def test_legacy_grok_virtual_promotion_is_hidden_without_hiding_post_text(self):
+        self.assert_grok_promotion_is_hidden("?spanish&dark&grokPromotion")
+
+    def test_rebuilt_grok_virtual_promotion_is_hidden_without_hiding_post_text(self):
+        self.assert_grok_promotion_is_hidden("?frame&dark&grokPromotion")
+
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
+
+    def test_live_legacy_sidebar_typography_and_even_action_icons(self):
+        self.start("?spanish&dark&liveLegacy")
+        assert_home_contract(self.page)
+        native_font = self.page.locator("#post-101 [data-testid='tweetText']").evaluate(
+            "el => getComputedStyle(el).fontFamily")
+        for selector in ("[data-focusdeck-home-nav]", "[data-guardrail-post-metadata]",
+                         "[data-guardrail-usage] dd", "[data-guardrail-action-row] button"):
+            expect(self.page.locator(selector).first).to_have_css("font-family", native_font)
+        icons = self.page.locator("[data-guardrail-action-row] svg")
+        centers = icons.evaluate_all("els => els.map(el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; })")
+        self.assertEqual(len(centers), 5)
+        gaps = [b - a for a, b in zip(centers, centers[1:])]
+        self.assertLessEqual(max(gaps) - min(gaps), 1)
+        check_next(self.page)
+        self.assertEqual(self.audit(), [])
 
     def settings(self, **values):
         tab = self.context.new_page()
@@ -186,7 +281,7 @@ class ExtensionTest(unittest.TestCase):
         self.assertAlmostEqual(card_box["y"] + card_box["height"], footer_box["y"], delta=2)
         self.assertAlmostEqual(card_box["x"], footer_box["x"], delta=2)
         self.assertAlmostEqual(card_box["width"], footer_box["width"], delta=2)
-        for label in ["Repost", "Like", "Dislike", "Bookmark", "Next"]:
+        for label in ["Repost", "Bookmark", "Like", "Dislike", "Next"]:
             expect(footer.get_by_role("button", name=label, exact=True)).to_be_in_viewport(ratio=1)
         expect(self.page.locator("#new-posts")).to_be_hidden()
         expect(self.page.locator("#drawers button").first).to_be_hidden()
@@ -262,7 +357,7 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
         expect(self.overlay.get_by_role("button", name="Open", exact=True)).to_have_count(0)
         expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
-        expect(navigation.get_by_role("link")).to_have_count(2)
+        expect(navigation.get_by_role("link")).to_have_count(4)
         expect(usage.locator('[data-metric="daily"]')).to_have_text("1 / 2")
         expect(navigation.get_by_role("link", name="Settings")).to_be_visible()
         self.page.mouse.move(750, 490)
@@ -274,6 +369,110 @@ class ExtensionTest(unittest.TestCase):
         self.page.set_viewport_size({"width": 900, "height": 660})
         expect(usage).to_be_in_viewport(ratio=1)
 
+    def test_direct_profiles_tweet_and_search_do_not_start_or_charge_a_home_session(self):
+        for markup in ("", "&frame"):
+            for route in ("/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/search?q=technology"):
+                with self.subTest(markup=markup, route=route):
+                    separator = "&" if "?" in route else "?"
+                    self.page.goto("https://x.com" + route + separator + "spanish&dark" + markup)
+                    expect(self.page.locator("#post-101")).to_be_visible()
+                    expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+                    expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+                    expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+                    expect(self.overlay.get_by_role("button", name=re.compile(r"^Start "))).to_be_hidden()
+                    navigation = self.page.get_by_role("navigation", name="Primary")
+                    expect(navigation.get_by_role("link", name="Perfil")).to_have_attribute("href", "https://x.com/founder")
+                    self.page.mouse.move(750, 490)
+                    self.page.mouse.wheel(0, 550)
+                    self.page.wait_for_function("window.scrollY > 0")
+                    expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+                    self.page.reload()
+                    expect(self.page.locator("#post-101")).to_be_visible()
+                    expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+
+    def test_direct_route_round_trip_preserves_the_home_session_and_quota(self):
+        self.start("?spanish&dark")
+        for route in ("/someone", "/someone/status/101", "/search?q=technology"):
+            self.page.goto("https://x.com" + route)
+            expect(self.page.locator("#post-101")).to_be_visible()
+            expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+            expect(self.page.locator("[data-metric='daily']")).to_have_text("1 / 20")
+        self.page.goto(FEED + "?spanish&dark")
+        self.focused(101)
+        expect(self.page.locator("[data-metric='session']")).to_have_text("1 / 10")
+        check_next(self.page)
+        self.page.go_back()
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 20")
+        self.page.go_forward()
+        expect(self.page.locator("[data-focusdeck-focused='true']")).to_be_visible()
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 20")
+        assert_home_contract(self.page)
+        self.assertEqual(self.audit(), [])
+
+    def test_direct_profiles_tweet_and_search_stay_readable_after_the_daily_cap(self):
+        self.settings(sharedDailyLimit=2)
+        self.start(post_count=2)
+        self.action("Next")
+        self.focused(102)
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
+        for route in ("/someone", "/someone/status/101", "/search?q=technology"):
+            self.page.goto("https://x.com" + route)
+            expect(self.page.locator("#post-101")).to_be_visible()
+            expect(self.page.locator("#post-102")).to_be_visible()
+            expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
+            expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+            expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+            self.page.mouse.move(750, 490)
+            self.page.mouse.wheel(0, 550)
+            self.page.wait_for_function("window.scrollY > 0")
+
+    def test_x_settings_keeps_its_native_columns_without_a_usage_panel_overlap(self):
+        self.page.goto("https://x.com/settings/account?spanish&dark")
+        expect(self.page.get_by_role("heading", name="Account settings", exact=True)).to_be_visible()
+        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+        expect(self.page.locator("header[role='banner']")).to_be_hidden()
+        self.assert_simple_navigation()
+        expect(self.page.locator("#settings-detail")).to_be_in_viewport(ratio=1)
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+        self.start("?spanish&dark")
+        self.page.evaluate("history.pushState(null, '', '/settings/account'); renderRoute()")
+        expect(self.page.get_by_role("heading", name="Account settings", exact=True)).to_be_visible()
+        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+        expect(self.page.locator("header[role='banner']")).to_be_hidden()
+        self.page.go_back()
+        self.focused(101)
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("1 / 20")
+        assert_home_contract(self.page)
+        self.page.go_forward()
+        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+        expect(self.page.locator("#settings-detail")).to_be_in_viewport(ratio=1)
+
+    def test_direct_unavailable_post_keeps_native_error_without_spending_quota(self):
+        self.page.goto("https://x.com/someone/status/101?missingPost&spanish&dark")
+        expect(self.page.get_by_role("heading", name="Post unavailable", exact=True)).to_be_visible()
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+        expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+        expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+        expect(self.overlay.get_by_role("button", name=re.compile(r"^Start "))).to_be_hidden()
+        self.start("?spanish&dark")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("1 / 20")
+
+    def test_native_explore_search_encodes_special_characters_without_counting(self):
+        self.page.goto("https://x.com/someone?spanish&dark")
+        self.page.get_by_role("navigation", name="Primary").get_by_role("link", name="Search", exact=True).click()
+        expect(self.page).to_have_url("https://x.com/explore")
+        field = self.page.get_by_role("searchbox", name="Search X")
+        expect(field).to_be_visible()
+        field.fill("a&b #tag/é")
+        field.press("Enter")
+        expect(self.page.get_by_role("heading", name="Search results for a&b #tag/é", exact=True)).to_be_visible()
+        url = urlparse(self.page.url)
+        self.assertEqual(parse_qs(url.query)["q"], ["a&b #tag/é"])
+        self.assertEqual(url.fragment, "")
+        expect(self.page.locator("[data-metric='daily']")).to_have_text("0 / 20")
+        self.assert_simple_navigation()
+
     def test_post_actions_reuse_native_icons_and_show_timestamp_and_views(self):
         self.start("?spanish&dark")
         self.page.evaluate("""document.getElementById('new-posts').insertAdjacentHTML(
@@ -282,7 +481,7 @@ class ExtensionTest(unittest.TestCase):
         footer = self.page.get_by_role("group", name="Post actions", exact=True)
         self.assertEqual(footer.get_by_role("button").evaluate_all(
             "buttons => buttons.map(button => button.getAttribute('aria-label'))"),
-            ["Repost", "Like", "Dislike", "Bookmark", "Next"])
+            ["Repost", "Bookmark", "Like", "Dislike", "Next"])
         for label, count in [("Repost", "12"), ("Like", "24"), ("Bookmark", "16")]:
             expect(footer.get_by_role("button", name=label, exact=True)).to_have_text(count)
         like_icon = footer.get_by_role("button", name="Like", exact=True).locator("svg")
@@ -366,10 +565,10 @@ class ExtensionTest(unittest.TestCase):
         navigation = self.page.get_by_role("navigation", name="Primary")
         for _ in range(2):
             self.page.evaluate("remountNavigation()")
-            expect(navigation.locator("[data-guardrail-nav-item]")).to_have_count(3)
+            expect(navigation.locator("[data-guardrail-nav-item]")).to_have_count(4)
             names = navigation.locator("[data-guardrail-nav-item]").evaluate_all(
                 "controls => controls.map(control => control.getAttribute('aria-label'))")
-            self.assertEqual(names, ["Search", "Settings", "Perfil"])
+            self.assertEqual(names, ["Home", "Search", "Settings", "Perfil"])
             styles = navigation.locator("[data-guardrail-nav-item]").evaluate_all("""controls => controls.map(control => {
                 const style = getComputedStyle(control);
                 const icon = control.querySelector('svg').getBoundingClientRect();
@@ -393,21 +592,182 @@ class ExtensionTest(unittest.TestCase):
             self.page.go_back()
             self.focused(101)
 
-    def test_sidebar_search_opens_native_results_and_keeps_the_simple_navigation(self):
+    def assert_simple_navigation(self):
+        nav = self.page.locator("[data-focusdeck-home-nav]")
+        expect(nav).to_be_visible()
+        self.assertEqual(nav.get_by_role("link").evaluate_all("els => els.map(el => el.getAttribute('aria-label'))"),
+                         ["Home", "Search", "Settings", "Perfil" if self.page.locator("html").get_attribute("lang") == "es" else "Profile"])
+        for label, href in [("Home", "/home"), ("Search", "/explore"), ("Settings", "/settings")]:
+            link = nav.get_by_role("link", name=label, exact=True)
+            expect(link).to_have_attribute("href", href)
+            expect(link).to_be_in_viewport(ratio=1)
+            expect(link.locator("svg")).to_be_visible()
+        expect(nav.locator("input")).to_have_count(0)
+        expect(self.page.locator("header[role=banner]")).to_be_hidden()
+        expect(self.page.locator("[data-testid=sidebarColumn]")).to_be_hidden()
+        expect(self.page.locator("[data-testid=GrokDrawer], [data-testid=DMDrawer]").first).to_be_hidden()
+
+    def test_sidebar_search_uses_native_explore_and_can_always_return_home(self):
         self.start()
-        navigation = self.page.get_by_role("navigation", name="Primary")
+        navigation = self.page.locator("[data-focusdeck-home-nav]")
         navigation.get_by_role("link", name="Profile").click()
-        search = navigation.get_by_role("button", name="Search", exact=True)
-        search.click()
-        search_input = navigation.get_by_role("searchbox", name="Search X")
-        expect(search_input).to_be_focused()
-        search_input.fill("tech startups")
-        search_input.press("Enter")
+        navigation.get_by_role("link", name="Search", exact=True).click()
+        expect(self.page).to_have_url("https://x.com/explore")
+        self.assert_simple_navigation()
+        field = self.page.get_by_role("searchbox", name="Search X")
+        field.fill("tech startups")
+        field.press("Enter")
         expect(self.page.get_by_role("heading", name="Search results for tech startups")).to_be_visible()
-        expect(search).to_be_visible()
-        expect(navigation.get_by_role("link", name="Settings")).to_be_visible()
-        expect(self.page.locator("#post-101")).to_be_visible()
-        expect(self.page.locator("#post-102")).to_be_visible()
+        self.assert_simple_navigation()
+        navigation.get_by_role("link", name="Home", exact=True).click()
+        self.focused(101)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        assert_home_contract(self.page)
+
+    def test_direct_supported_pages_keep_navigation_without_charging_home(self):
+        routes = sorted(DIRECT_NATIVE_ROUTES) + ["/someone/status/101/photo/1", "/someone/status/101/video/1", "/i/web/status/101/photo/1"]
+        for width in [1440, 900]:
+            self.page.set_viewport_size({"width": width, "height": 900})
+            for route in routes:
+                with self.subTest(width=width, route=route):
+                    self.page.goto("https://x.com" + route)
+                    expect(self.page).to_have_url("https://x.com" + route)
+                    self.assert_simple_navigation()
+                    expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+                    expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+                    expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+                    if route in ["/search-advanced", "/i/display"] or route.startswith("/compose/"):
+                        expect(self.page.locator("[data-guardrail-usage]")).to_be_hidden()
+                    self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width + 1)
+
+    def test_direct_media_view_keeps_sidebar_and_native_controls_clear(self):
+        for width in [1440, 900, 760]:
+            for route in ["/someone/status/101/photo/1", "/someone/photo"]:
+                with self.subTest(width=width, route=route):
+                    self.page.set_viewport_size({"width": width, "height": 900})
+                    self.page.goto("https://x.com" + route)
+                    if width == 760:
+                        self.page.evaluate("window.scrollTo(0, 12)")
+                    self.assert_simple_navigation()
+                    nav = self.page.locator("[data-focusdeck-home-nav]").bounding_box()
+                    viewer = self.page.locator("#media-dialog").bounding_box()
+                    if width > 860:
+                        self.assertGreaterEqual(viewer["x"], nav["x"] + nav["width"])
+                    else:
+                        self.assertGreaterEqual(viewer["y"], nav["y"] + nav["height"])
+                    expect(self.page.locator("[data-guardrail-usage]")).to_be_hidden()
+                    expect(self.page.get_by_role("img", name="Native photo")).to_be_visible()
+                    close = self.page.get_by_role("button", name="Close media", exact=True)
+                    expect(close).to_be_in_viewport(ratio=1)
+                    close.click()
+                    expect(self.page.locator("#media-layer")).to_be_hidden()
+                    expect(self.page.locator("[data-guardrail-usage]")).to_be_visible()
+                    expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
+    def test_unsupported_direct_urls_redirect_home_without_spending_quota(self):
+        for route in sorted(REDIRECT_ROUTES):
+            with self.subTest(route=route):
+                self.page.goto("https://x.com" + route)
+                expect(self.page).to_have_url(FEED)
+                self.assert_simple_navigation()
+                expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
+                expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+        self.page.reload()
+        expect(self.page).to_have_url(FEED)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
+    def test_unsupported_spa_routes_restore_home_without_counting_the_other_page(self):
+        self.start()
+        self.page.evaluate("history.pushState(null, '', '/messages'); renderRoute()")
+        expect(self.page).to_have_url(FEED)
+        self.focused(101)
+        expect(self.page.locator("[data-metric=session]")).to_have_text("1 / 10")
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assert_simple_navigation()
+        self.assertEqual(self.audit(), [])
+
+    def test_disabled_extension_leaves_unsupported_direct_urls_native(self):
+        tab = self.context.new_page()
+        tab.goto(f"{self.extension_url}/settings/settings.html")
+        expect(tab.locator("#usageSummary")).to_contain_text("viewed today")
+        tab.evaluate("chrome.storage.local.set({'focusdeck:site-settings': {x: {enabled: false}}})")
+        tab.close()
+        self.page.bring_to_front()
+        self.page.goto("https://x.com/messages")
+        self.page.wait_for_timeout(250)
+        expect(self.page).to_have_url("https://x.com/messages")
+        expect(self.page.locator("[data-focusdeck-home-nav]")).to_have_count(0)
+        expect(self.page.locator("header[role=banner]")).to_be_visible()
+
+    def test_authentication_urls_remain_native_and_login_can_transition_to_home(self):
+        for route in sorted(AUTH_ROUTES):
+            with self.subTest(route=route):
+                self.page.goto("https://x.com" + route)
+                self.page.wait_for_timeout(250)
+                expect(self.page).to_have_url("https://x.com" + route)
+                expect(self.page.locator("[data-focusdeck-home-nav]")).to_have_count(0)
+                expect(self.page.locator("header[role=banner]")).to_be_visible()
+        self.page.evaluate("history.pushState(null, '', '/home'); renderRoute()")
+        self.assert_simple_navigation()
+        expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
+    def test_connected_x_routes_keep_the_same_sidebar_and_do_not_count_posts(self):
+        routes = ["/explore", "/search?q=test", "/settings", "/settings/account", "/settings/privacy_and_safety",
+                  "/settings/notifications", "/settings/explore", "/someone", "/someone/media", "/someone/followers",
+                  "/someone/status/101", "/someone/status/101/analytics"]
+        for width in [1440, 900]:
+            self.page.set_viewport_size({"width": width, "height": 900})
+            for route in routes:
+                with self.subTest(width=width, route=route):
+                    self.page.goto("https://x.com" + route)
+                    self.assert_simple_navigation()
+                    expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
+                    if route.startswith("/settings"):
+                        expect(self.page.locator("[data-guardrail-usage]")).to_have_count(0)
+                    else:
+                        expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+                    if route.startswith("/settings") and route != "/settings/explore":
+                        expect(self.page.locator("#settings-detail")).to_be_in_viewport(ratio=1)
+                    self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width + 1)
+        self.page.locator("[data-focusdeck-home-nav]").get_by_role("link", name="Home", exact=True).click()
+        expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
+
+    def test_signed_in_release_gate_checks_native_routes_and_restores_home(self):
+        self.start("?spanish&dark")
+        self.page.locator("#post-101").evaluate("el => el.insertAdjacentHTML('beforeend', '<a href=\"/founder/status/101/photo/1\">Photo</a>')")
+        with TemporaryDirectory(prefix="guardrail-native-smoke-") as output:
+            check_native_routes(self.page, Path(output))
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_release_gate_counts_new_home_posts_after_x_refreshes_but_not_native_pages(self):
+        self.start()
+        self.page.evaluate("sessionStorage.setItem('nextHomeFirstId', '201')")
+        with TemporaryDirectory(prefix="guardrail-fresh-home-") as output:
+            check_native_routes(self.page, Path(output))
+            results = json.loads((Path(output) / "routes.json").read_text())
+        self.assertEqual([entry["new_post_charged"] for entry in results if entry["route"] == "home-return"], [1, 1])
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("3 / 20")
+        expect(self.page.locator("[data-metric=session]")).to_have_text("3 / 10")
+        self.assertEqual(self.audit(), [])
+
+    def test_explore_settings_and_account_settings_history_keep_sidebar_and_home_link(self):
+        self.page.goto("https://x.com/explore")
+        self.page.get_by_role("link", name="Explore settings", exact=True).click()
+        expect(self.page.get_by_role("dialog", name="Explore settings", exact=True)).to_be_visible()
+        self.assert_simple_navigation()
+        self.page.get_by_role("link", name="Close Explore settings", exact=True).click()
+        nav = self.page.locator("[data-focusdeck-home-nav]")
+        nav.get_by_role("link", name="Settings", exact=True).click()
+        self.page.get_by_role("link", name="Your account", exact=True).click()
+        self.assert_simple_navigation()
+        self.page.go_back()
+        self.assert_simple_navigation()
+        self.page.go_forward()
+        self.assert_simple_navigation()
+        nav.get_by_role("link", name="Home", exact=True).click()
+        expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
 
     def test_advancing_stops_playing_video_after_next_like_and_not_interested(self):
         self.start("?playing")

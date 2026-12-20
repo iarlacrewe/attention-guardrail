@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  detectHomeTab,
   detectSelectedHomeTimeline,
   isFollowingBypassActive,
   shouldPauseFollowingBypass,
@@ -49,6 +50,11 @@ const ENABLED_SETTINGS: SiteSettings = {
 };
 
 describe("Following bypass helpers", () => {
+  it.each([["Voor jou", "forYou"], ["Volgend", "following"]])("recognizes the Dutch %s tab", (label, selected) => {
+    const tab = { textContent: label, getAttribute: () => null } as unknown as Element;
+    expect(detectHomeTab(tab)).toBe(selected);
+  });
+
   it("detects the selected Following tab", () => {
     const root = buildRoot(["Following"]);
 

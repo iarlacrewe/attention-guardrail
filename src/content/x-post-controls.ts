@@ -117,9 +117,9 @@ export function createXPostControls(
   row.setAttribute("aria-label", "Post actions");
   const actions: Array<{ name: "repost" | "like" | "dislike" | "bookmark" | "next"; label: string; run: () => void }> = [
     { name: "repost", label: "Repost", run: () => nativeControl(card(), "repost")?.click() },
+    { name: "bookmark", label: "Bookmark", run: () => nativeControl(card(), "bookmark")?.click() },
     { name: "like", label: "Like", run: () => onDecision("like") },
     { name: "dislike", label: "Dislike", run: () => onDecision("notInterested") },
-    { name: "bookmark", label: "Bookmark", run: () => nativeControl(card(), "bookmark")?.click() },
     { name: "next", label: "Next", run: onNext }
   ];
   for (const { name, label, run } of actions) {
@@ -306,8 +306,11 @@ export const X_POST_CONTROLS_STYLE = `
     white-space: nowrap;
     cursor: pointer;
   }
-  [${ACTION_ROW_ATTR}] button:first-child { justify-self: start; }
-  [${ACTION_ROW_ATTR}] button:last-child { justify-self: end; }
+  [${ACTION_ROW_ATTR}] button:has(svg) { position: relative; width: 2.5rem; justify-content: center; }
+  [${ACTION_ROW_ATTR}] button svg + span:not(:empty) {
+    position: absolute;
+    inset-inline-start: calc(50% + .625rem + .32rem);
+  }
   [${ACTION_ROW_ATTR}] button:hover:not(:disabled) {
     color: #1d9bf0;
     background: color-mix(in srgb, currentColor 10%, transparent);
