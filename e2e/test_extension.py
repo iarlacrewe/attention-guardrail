@@ -151,6 +151,14 @@ class ExtensionTest(unittest.TestCase):
             settings.evaluate("(el) => el.style.setProperty('display', 'none', 'important')")
             assert_home_contract(self.page)
 
+    def test_dutch_home_and_localized_profile_link_pass_the_release_check(self):
+        self.start("?dutch&dark&liveLegacy")
+        assert_home_contract(self.page)
+        with TemporaryDirectory(prefix="guardrail-dutch-smoke-") as output:
+            check_native_routes(self.page, Path(output))
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
     def test_release_smoke_reuses_an_active_session_without_resetting_counters(self):
         self.start("?spanish&dark&liveLegacy")
         with TemporaryDirectory(prefix="guardrail-smoke-fixture-") as output:

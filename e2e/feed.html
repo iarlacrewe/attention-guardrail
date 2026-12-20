@@ -164,6 +164,12 @@
     document.querySelector('[data-testid="tweetButtonInline"]').textContent = 'Postear';
     document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
   }
+  if (query.has('dutch')) {
+    document.documentElement.lang = 'nl';
+    tablist.children[0].textContent = 'Voor jou';
+    tablist.children[1].textContent = 'Volgend';
+    document.querySelector('[data-testid="AppTabBar_Profile_Link"]').lastChild.textContent = 'Profiel';
+  }
   document.addEventListener('click', (event) => {
     if (!tablist.contains(event.target) || !event.target.matches('[role="tab"], [data-slot="xds-tabs-trigger"]')) return;
     for (const tab of tablist.querySelectorAll('[role="tab"], [data-slot="xds-tabs-trigger"]')) {

@@ -56,7 +56,7 @@ def assert_home_contract(page):
         errors.append("a native search box is visible on Home")
     tabs = page.locator("[role='tab'], [data-slot='xds-tabs-trigger']").filter(visible=True)
     if [label.strip().lower() for label in tabs.all_inner_texts()] not in (
-        ["for you", "following"], ["para ti", "siguiendo"]
+        ["for you", "following"], ["para ti", "siguiendo"], ["voor jou", "volgend"]
     ):
         errors.append("Home must show only For you and Following")
     icons = page.locator(f":is({NAV}) svg").filter(visible=True)
@@ -76,9 +76,8 @@ def assert_home_contract(page):
         for icon, label in zip(boxes, label_boxes)
     ):
         errors.append("sidebar icons and labels are not vertically aligned")
-    if [label.strip().lower() for label in labels.all_inner_texts()] not in (
-        ["home", "search", "settings", "profile"], ["home", "search", "settings", "perfil"]
-    ):
+    captions = [label.strip().lower() for label in labels.all_inner_texts()]
+    if len(captions) != 4 or captions[:3] != ["home", "search", "settings"] or not captions[3] or page.locator(NAV).nth(3).get_attribute("data-guardrail-profile") is None:
         errors.append("sidebar must show Home, Search, Settings and Profile in that order")
     native_text = page.locator("[data-testid='tweetText'], [data-slot='tweet-text'], [data-testid='tweetTextarea_0']").first
     if native_text.count():
@@ -124,9 +123,12 @@ def assert_sidebar_contract(page):
     nav = page.locator("[data-focusdeck-home-nav]")
     links = nav.get_by_role("link")
     expect(links).to_have_count(4)
-    assert links.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))") in (
-        ["Home", "Search", "Settings", "Profile"], ["Home", "Search", "Settings", "Perfil"]
-    ), "The sidebar changed between X routes"
+    labels = links.evaluate_all("els => els.map(el => el.getAttribute('aria-label'))")
+    assert labels[:3] == ["Home", "Search", "Settings"] and labels[3] and links.nth(3).get_attribute("data-guardrail-profile") is not None, "The sidebar changed between X routes"
+    native_profile = page.locator("a[data-testid='AppTabBar_Profile_Link'], a[data-slot='profile-link']").first
+    if native_profile.count():
+        expect(links.nth(3)).to_have_attribute("href", native_profile.evaluate("el => el.href"))
+        expect(links.nth(3)).to_have_attribute("aria-label", native_profile.evaluate("el => el.getAttribute('aria-label') || el.textContent?.trim() || 'Profile'"))
     for name, href in [("Home", "/home"), ("Search", "/explore"), ("Settings", "/settings")]:
         expect(nav.get_by_role("link", name=name, exact=True)).to_have_attribute("href", href)
     for link in links.all():
@@ -195,7 +197,7 @@ def check_native_routes(page, output, known_posts=None):
         else:
             expect(page.locator("[data-metric='daily']")).to_have_text(daily)
         if name == "explore":
-            search = page.get_by_role("searchbox").or_(page.get_by_role("combobox", name=re.compile(r"search|buscar|búsqueda", re.I)))
+            search = page.get_by_role("searchbox").or_(page.get_by_role("combobox", name=re.compile(r"search|buscar|búsqueda|zoek", re.I)))
             expect(search.filter(visible=True).first).to_be_visible()
         for size, width, height in [("desktop", 1440, 900), ("compact", 900, 660)]:
             page.set_viewport_size({"width": width, "height": height})
