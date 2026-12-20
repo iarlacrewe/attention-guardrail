@@ -628,6 +628,8 @@ class ExtensionTest(unittest.TestCase):
                     expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
                     expect(self.page.locator("[data-focusdeck-focused]")).to_have_count(0)
                     expect(self.page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
+                    if route in ["/search-advanced", "/i/display"] or route.startswith("/compose/"):
+                        expect(self.page.locator("[data-guardrail-usage]")).to_be_hidden()
                     self.assertLessEqual(self.page.evaluate("document.documentElement.scrollWidth"), width + 1)
 
     def test_direct_media_view_keeps_sidebar_and_native_controls_clear(self):
@@ -636,6 +638,8 @@ class ExtensionTest(unittest.TestCase):
                 with self.subTest(width=width, route=route):
                     self.page.set_viewport_size({"width": width, "height": 900})
                     self.page.goto("https://x.com" + route)
+                    if width == 760:
+                        self.page.evaluate("window.scrollTo(0, 12)")
                     self.assert_simple_navigation()
                     nav = self.page.locator("[data-focusdeck-home-nav]").bounding_box()
                     viewer = self.page.locator("#media-dialog").bounding_box()

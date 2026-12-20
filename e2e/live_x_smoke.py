@@ -200,8 +200,9 @@ def check_native_routes(page, output, known_posts=None):
         for size, width, height in [("desktop", 1440, 900), ("compact", 900, 660)]:
             page.set_viewport_size({"width": width, "height": height})
             assert_sidebar_contract(page)
-            if name in ("profile-photo", "post-media"):
+            if name in ("profile-photo", "post-media", "advanced-search", "compose", "display"):
                 expect(page.locator("[data-guardrail-usage]")).to_be_hidden()
+            if name in ("profile-photo", "post-media"):
                 viewer = page.locator("[role='dialog']:not(:has([role='dialog']))").filter(visible=True).last.bounding_box()
                 nav = page.locator("[data-focusdeck-home-nav]").bounding_box()
                 assert viewer and nav and viewer["x"] >= nav["x"] + nav["width"], "The media viewer overlaps the sidebar"
