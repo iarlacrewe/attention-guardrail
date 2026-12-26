@@ -93,6 +93,7 @@ def store_decision(status, version):
     require(VERSION.fullmatch(version), "Invalid upload version")
     require(not status.get("takenDown"), "Store item is taken down; check the publisher dashboard")
     revisions = [status.get(name) or {} for name in ["publishedItemRevisionStatus", "submittedItemRevisionStatus"]]
+    require(all(revision.get("state") not in ("REJECTED", "CANCELLED") for revision in revisions), "Store submission was rejected or cancelled; check the publisher dashboard")
     versions = [channel["crxVersion"] for revision in revisions for channel in revision.get("distributionChannels", [])]
     if version in versions:
         return "already-submitted"

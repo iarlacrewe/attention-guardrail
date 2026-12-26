@@ -53,6 +53,10 @@ if [[ $state != SUCCEEDED ]]; then
   exit 1
 fi
 
-store_request --header 'Content-Type: application/json' \
-  --data '{"publishType":"DEFAULT_PUBLISH"}' "$api/v2/$item:publish" >/dev/null
-printf 'Chrome Web Store accepted the submission for review.\n'
+submission=$(store_request --header 'Content-Type: application/json' \
+  --data '{"publishType":"DEFAULT_PUBLISH"}' "$api/v2/$item:publish")
+state=$(jq -er '.state' <<< "$submission")
+case "$state" in
+  PENDING_REVIEW|PUBLISHED|PUBLISHED_TO_TESTERS) printf 'Chrome Web Store submission state: %s\n' "$state" ;;
+  *) printf 'Unexpected Store submission state: %s. Check the Developer Dashboard.\n' "$state" >&2; exit 1 ;;
+esac

@@ -165,6 +165,11 @@ class ReleaseTest(unittest.TestCase):
 
 
 class StoreDecisionTest(unittest.TestCase):
+    def test_rejected_or_cancelled_submissions_are_not_reported_as_successful_retries(self):
+        for state in ["REJECTED", "CANCELLED"]:
+            with self.subTest(state=state), self.assertRaisesRegex(ValueError, "rejected or cancelled"):
+                release.store_decision({"submittedItemRevisionStatus": {"state": state, "distributionChannels": [{"crxVersion": "1.3.1.12"}]}}, "1.3.1.12")
+
     def test_published_store_response_with_a_null_submitted_revision_allows_an_update(self):
         status = {"publishedItemRevisionStatus": {"state": "PUBLISHED_TO_TESTERS", "distributionChannels": [{"crxVersion": "1.2.1", "deployPercentage": 100}]},
                   "submittedItemRevisionStatus": None, "takenDown": None, "warned": None}
@@ -208,7 +213,14 @@ class StoreScriptTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(len(calls), 1)
 
-    def execute(self, mode, published_version, invalid_oauth=False):
+    def test_unexpected_publish_states_fail_instead_of_reporting_submission_success(self):
+        for state in ["REJECTED", "CANCELLED", "ITEM_STATE_UNSPECIFIED"]:
+            with self.subTest(state=state):
+                result, calls = self.execute("upload", "1.2.1", publish_state=state)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Unexpected Store submission state", result.stderr)
+
+    def execute(self, mode, published_version, invalid_oauth=False, publish_state="PENDING_REVIEW"):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
             calls = directory / "calls.jsonl"
@@ -221,8 +233,12 @@ if url.endswith('/token'):
  print(json.dumps({'access_token':'test-token'}))
 elif url.endswith(':fetchStatus'):
  print(json.dumps({'publishedItemRevisionStatus':{'distributionChannels':[{'crxVersion':os.environ['PUBLISHED_VERSION']}]}}))
-elif url.endswith(':upload'): print(json.dumps({'uploadState':'SUCCEEDED'}))
-elif url.endswith(':publish'): print('{}')
+elif url.endswith(':upload'):
+ assert sys.argv[sys.argv.index('--data-binary')+1] == '@' + os.environ['EXPECTED_ARCHIVE']
+ print(json.dumps({'uploadState':'SUCCEEDED'}))
+elif url.endswith(':publish'):
+ assert json.loads(sys.argv[sys.argv.index('--data')+1]) == {'publishType':'DEFAULT_PUBLISH'}
+ print(json.dumps({'state':os.environ['PUBLISH_STATE']}))
 else: raise SystemExit(1)
 ''')
             curl.chmod(0o700)
@@ -233,6 +249,7 @@ else: raise SystemExit(1)
                            "CWS_PUBLISHER_ID": "test-publisher", "CWS_CLIENT_ID": "test-client",
                            "CWS_CLIENT_SECRET": "test-secret", "CWS_REFRESH_TOKEN": "test-refresh",
                            "FAKE_CALLS": str(calls), "PUBLISHED_VERSION": published_version,
+                           "EXPECTED_ARCHIVE": str(archive), "PUBLISH_STATE": publish_state,
                            "INVALID_OAUTH": str(invalid_oauth).lower()}
             argument = "--status-only" if mode == "--status-only" else str(archive)
             result = subprocess.run(["bash", str(release.ROOT / "scripts/submit-chrome-release.sh"), argument], env=environment, capture_output=True, text=True)

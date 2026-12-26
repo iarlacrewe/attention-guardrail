@@ -32,6 +32,8 @@ Approval rechecks the clean checkout, CI source, ZIP checksum and successful smo
 
 Direct main pushes, missing or failed live checks, changed merge content, foreign candidates and checksum mismatches stop submission. Store submissions are serialized. Retrying an already submitted version is harmless; a newer Store version or another pending review stops the job instead of replacing that review. Retry the failed publishing run after Google finishes the pending review.
 
+Rejected or cancelled submissions stop for dashboard review. The job reports Google’s returned submission state and fails on an unexpected state.
+
 ## One-time GitHub setup
 
 The existing Store item is `abomaefamfkfjjdjljpmoggpnnonjafh`. Keep its identity and configured visibility when publishing updates.
