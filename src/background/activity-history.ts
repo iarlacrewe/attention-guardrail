@@ -31,6 +31,8 @@ interface BlockedPageSender {
 
 let queue: Promise<unknown> = Promise.resolve();
 let session: Promise<string> | undefined;
+let focusEventsReady = false;
+let focusCheck: ReturnType<typeof setInterval> | undefined;
 
 function serialize<T>(operation: () => Promise<T>): Promise<T> {
   const result = queue.then(operation, operation);
@@ -88,6 +90,20 @@ function closeTimeSegment(state: ActivityHistory, at: number): void {
   }
 }
 
+// Chrome can skip the first focus loss if the worker starts with a window already focused.
+function watchInitialFocus(counting: boolean): void {
+  if (!counting || focusEventsReady) {
+    clearInterval(focusCheck);
+    focusCheck = undefined;
+  } else if (focusCheck === undefined) {
+    focusCheck = setInterval(() => {
+      void browserApi.windows.getLastFocused().then((window) => {
+        if (!window.focused && !focusEventsReady) refresh();
+      }).catch(() => undefined);
+    }, 1000);
+  }
+}
+
 function refresh(allowActive = true, endedTabId?: number, removed = false): void {
   const at = Date.now();
   // Capture the focused tab before queued storage writes can delay a rapid switch.
@@ -95,6 +111,7 @@ function refresh(allowActive = true, endedTabId?: number, removed = false): void
   void serialize(async () => {
     const [state, site] = await Promise.all([readHistory(), snapshot]);
     const next = removed && site?.id === endedTabId ? undefined : site;
+    watchInitialFocus(!!next);
     const nextSince = next ? at : undefined;
     if (state.activeSince === nextSince && state.activeTabId === next?.id &&
         state.activeDomain === next?.domain && endedTabId === undefined) return;
@@ -120,7 +137,12 @@ export function installActivityTracking(): void {
 
   browserApi.idle.setDetectionInterval(IDLE_SECONDS);
   browserApi.idle.onStateChanged.addListener((state) => refresh(state !== "locked"));
-  browserApi.windows.onFocusChanged.addListener((id) => refresh(id !== browserApi.windows.WINDOW_ID_NONE));
+  focusEventsReady = false;
+  watchInitialFocus(false);
+  browserApi.windows.onFocusChanged.addListener((id) => {
+    focusEventsReady = true;
+    refresh(id !== browserApi.windows.WINDOW_ID_NONE);
+  });
   browserApi.tabs.onActivated.addListener(() => refresh());
   browserApi.tabs.onRemoved.addListener((id) => refresh(true, id, true));
   browserApi.tabs.onReplaced?.addListener((_, id) => refresh(true, id, true));

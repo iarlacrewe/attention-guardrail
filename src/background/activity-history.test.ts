@@ -63,11 +63,15 @@ vi.mock("./block-list", () => ({
 describe("local browser activity", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 0, 1, 12, 0).getTime());
     Object.assign(browser.configuration, browser.defaults);
     await browser.storage.local.set({ "guardrail:activity": undefined });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
   it("records focused website time through tab, idle, and focus changes", async () => {
     const start = Date.now();
@@ -171,6 +175,27 @@ describe("local browser activity", () => {
     browser.windows.onFocusChanged.emit(2);
     vi.mocked(Date.now).mockReturnValue(start + 45000);
     expect(await readXUsage(1)).toEqual({ visitMs: 10000, weekMs: 10000, counting: false });
+  });
+
+  it("stops audible playback time when Chrome omits the first focus loss", async () => {
+    const start = Date.now();
+    const config = browser.configuration;
+    config.idle = "idle";
+    config.audible = true;
+    installActivityTracking();
+    await readActivityHistory();
+    expect(vi.getTimerCount()).toBe(1);
+    config.focused = false;
+    vi.mocked(Date.now).mockReturnValue(start + 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.mocked(Date.now).mockReturnValue(start + 30_000);
+    expect(await readXUsage(1)).toMatchObject({ visitMs: 1000, counting: false });
+    expect(vi.getTimerCount()).toBe(0);
+    config.focused = true;
+    browser.windows.onFocusChanged.emit(1);
+    vi.mocked(Date.now).mockReturnValue(start + 32_000);
+    expect(await readXUsage(1)).toMatchObject({ visitMs: 3000, counting: true });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("counts a muted tab during recent input and resumes a silent idle tab on input", async () => {
