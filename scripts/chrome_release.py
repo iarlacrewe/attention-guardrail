@@ -92,7 +92,7 @@ def merged_source(pulls, merged_sha, repository=REPOSITORY):
 def store_decision(status, version):
     require(VERSION.fullmatch(version), "Invalid upload version")
     require(not status.get("takenDown"), "Store item is taken down; check the publisher dashboard")
-    revisions = [status.get(name, {}) for name in ["publishedItemRevisionStatus", "submittedItemRevisionStatus"]]
+    revisions = [status.get(name) or {} for name in ["publishedItemRevisionStatus", "submittedItemRevisionStatus"]]
     versions = [channel["crxVersion"] for revision in revisions for channel in revision.get("distributionChannels", [])]
     if version in versions:
         return "already-submitted"

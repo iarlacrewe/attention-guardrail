@@ -165,6 +165,11 @@ class ReleaseTest(unittest.TestCase):
 
 
 class StoreDecisionTest(unittest.TestCase):
+    def test_published_store_response_with_a_null_submitted_revision_allows_an_update(self):
+        status = {"publishedItemRevisionStatus": {"state": "PUBLISHED_TO_TESTERS", "distributionChannels": [{"crxVersion": "1.2.1", "deployPercentage": 100}]},
+                  "submittedItemRevisionStatus": None, "takenDown": None, "warned": None}
+        self.assertEqual(release.store_decision(status, "1.3.1.12"), "upload")
+
     def test_a_higher_version_can_update_the_published_private_item(self):
         status = {"publishedItemRevisionStatus": {"distributionChannels": [{"crxVersion": "1.2.1"}]}}
         self.assertEqual(release.store_decision(status, "1.3.1.12"), "upload")
