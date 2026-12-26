@@ -178,7 +178,8 @@ label.row {
 
 /* Daily limit */
 
-.limit {
+.limit,
+.screen-time-header {
   padding: 24px 24px 20px;
 }
 
@@ -461,7 +462,8 @@ label.row {
     text-align: center;
   }
 
-  .limit {
+  .limit,
+  .screen-time-header {
     padding: 20px 16px 16px;
   }
 
@@ -523,6 +525,62 @@ label.row {
 
 .block-status:empty {
   display: none;
+}
+
+#screenTimeTotal.has-time {
+  color: var(--accent);
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 500;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+#screenTimeSites {
+  list-style: none;
+  margin: 0;
+  gap: 16px;
+}
+
+#screenTimeSites:empty {
+  display: none;
+}
+
+#screenTimeSites li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+#screenTimeSites li > span:last-of-type {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+#screenTimeSites .meter {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  #screenTimePeriod {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    width: 100%;
+  }
+
+  #screenTimePeriod span {
+    flex: 1;
+    text-align: center;
+    padding-inline: 4px;
+  }
+}
+
+@media (max-width: 420px) {
+  #screenTimePeriod {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .activity-intro {

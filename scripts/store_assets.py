@@ -43,6 +43,16 @@ def main():
         page.goto(browser.extension_url + "/settings/settings.html")
         expect(page.locator("#usageSummary")).to_contain_text("viewed today")
         expect(page.get_by_role("img", name="Attention Guardrail")).to_be_visible()
+        page.evaluate("""async () => {
+          const rows = {};
+          const start = Date.now();
+          const timezoneOffset = new Date(start).getTimezoneOffset();
+          for (const [domain, seconds] of [["github.com", 2250], ["wikipedia.org", 1340], ["x.com", 660]]) {
+            rows[domain] = { start, timezoneOffset, domain, activeMs: seconds * 1000, blockedAttempts: 0 };
+          }
+          await chrome.storage.local.set({ "guardrail:activity": { rows } });
+        }""")
+        expect(page.locator("#screenTimeTotal")).to_have_text("1h 10m 50s")
         page.screenshot(path=args.output / "private-settings.png", animations="disabled")
         page.goto(browser.extension_url + "/blocked/blocked.html?domain=example.org")
         expect(page.get_by_role("heading", name="example.org is blocked")).to_be_visible()

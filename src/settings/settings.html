@@ -18,6 +18,25 @@
       </header>
 
       <main class="sections">
+        <section class="section" id="screenTime" aria-labelledby="screenTimeHeading" hidden>
+          <h2 id="screenTimeHeading">Screen time</h2>
+          <div class="group">
+            <div class="screen-time-header">
+              <div class="usage-row">
+                <p id="screenTimeTotal" aria-live="polite"></p>
+                <div class="segmented" id="screenTimePeriod" role="radiogroup" aria-label="Screen time period">
+                  <label><input type="radio" name="period" value="today" checked /><span>Today</span></label>
+                  <label><input type="radio" name="period" value="yesterday" /><span>Yesterday</span></label>
+                  <label><input type="radio" name="period" value="week" /><span>Last 7 days</span></label>
+                  <label><input type="radio" name="period" value="all" /><span>All time</span></label>
+                </div>
+              </div>
+              <p class="hint">The focused tab counts for five minutes after your last input, then only while it plays sound.</p>
+            </div>
+            <ol id="screenTimeSites" class="usage" aria-label="Time by website"></ol>
+          </div>
+        </section>
+
         <section class="section" aria-labelledby="limitHeading">
           <h2 id="limitHeading">Daily limit</h2>
           <div class="group limit-group">
@@ -96,7 +115,7 @@
           <h2 id="activityHeading">Browsing activity</h2>
           <div class="group activity-group">
             <div class="row activity-intro">
-              <p class="hint">Totals across recorded days by local time. Time on X counts while your X tab is focused and Chrome is active.</p>
+              <p class="hint">Totals across recorded days by local time. Clear history removes all screen time and blocked visits.</p>
               <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
             </div>
             <div id="activityCharts" class="activity-charts" hidden></div>

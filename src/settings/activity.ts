@@ -1,10 +1,48 @@
-import { activityByTimeOfDay, formatDuration, type ActivityRow } from "@/shared/activity";
+import { activityByTimeOfDay, formatDuration, screenTimeBySite, type ActivityRow } from "@/shared/activity";
 import { browserApi } from "@/shared/browser-polyfill";
+import { STORAGE_KEYS } from "@/shared/constants";
 import type { RuntimeResponse } from "@/types/messages";
 
 const status = document.querySelector<HTMLParagraphElement>("#activityStatus")!;
 const clearButton = document.querySelector<HTMLButtonElement>("#clearActivity")!;
 const charts = document.querySelector<HTMLDivElement>("#activityCharts")!;
+const screenTime = document.querySelector<HTMLElement>("#screenTime")!;
+const period = document.querySelector<HTMLDivElement>("#screenTimePeriod")!;
+const total = document.querySelector<HTMLParagraphElement>("#screenTimeTotal")!;
+const sites = document.querySelector<HTMLOListElement>("#screenTimeSites")!;
+let history: ActivityRow[] = [];
+
+function siteDuration(ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  return hours ? `${hours}h ${formatDuration(ms % 3_600_000)}` : formatDuration(ms);
+}
+
+function renderScreenTime(): void {
+  const selected = period.querySelector<HTMLInputElement>("input:checked")!;
+  const ranked = screenTimeBySite(history, selected.value, Date.now());
+  const sum = ranked.reduce((ms, [, duration]) => ms + duration, 0);
+  total.classList.toggle("has-time", sum > 0);
+  total.textContent = sum ? siteDuration(sum) : "No screen time recorded";
+  const list = document.createDocumentFragment();
+  for (const [domain, duration] of ranked) {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.textContent = domain;
+    const time = document.createElement("span");
+    time.textContent = siteDuration(duration);
+    const meter = document.createElement("div");
+    meter.className = "meter";
+    meter.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("span");
+    fill.style.width = `${duration / sum * 100}%`;
+    meter.append(fill);
+    item.append(name, time, meter);
+    list.append(item);
+  }
+  sites.replaceChildren(list);
+}
+
+period.addEventListener("change", renderScreenTime);
 
 function clock(minutes: number): string {
   const hours = Math.floor(minutes / 60);
@@ -74,8 +112,9 @@ function renderChart(title: string, values: number[], minutes: 15 | 60, format: 
 
 function renderCharts(rows: ActivityRow[], minutes: 15 | 60): HTMLElement[] {
   const totals = activityByTimeOfDay(rows, minutes);
+  const x = activityByTimeOfDay(rows.filter((row) => row.domain === "x.com"), minutes);
   return [
-    renderChart("Active time on X", totals.map((bucket) => bucket.activeMs), minutes, formatDuration),
+    renderChart("Active time on X", x.map((bucket) => bucket.activeMs), minutes, formatDuration),
     renderChart("Blocked visits", totals.map((bucket) => bucket.blockedAttempts), minutes,
       (value) => `${value} ${value === 1 ? "visit" : "visits"}`)
   ];
@@ -85,8 +124,12 @@ async function loadActivity(): Promise<void> {
   const response = await browserApi.runtime.sendMessage({ type: "guardrail:get-activity" }) as RuntimeResponse<ActivityRow[]>;
   if (!response?.ok || !response.data) throw new Error(response?.error ?? "Could not read activity.");
   const rows = response.data;
-  const current = rows.filter((row) => "start" in row);
-  const legacy = rows.filter((row) => "hour" in row);
+  history = rows;
+  renderScreenTime();
+  screenTime.hidden = false;
+  const chartRows = rows.filter((row) => row.domain === "x.com" || row.blockedAttempts);
+  const current = chartRows.filter((row) => "start" in row);
+  const legacy = chartRows.filter((row) => "hour" in row);
   charts.replaceChildren(...renderCharts(current, 15));
   if (legacy.length) {
     const details = document.createElement("details");
@@ -95,7 +138,7 @@ async function loadActivity(): Promise<void> {
     details.append(label, ...renderCharts(legacy, 60));
     charts.append(details);
   }
-  charts.hidden = !rows.length;
+  charts.hidden = !chartRows.length;
   clearButton.disabled = !rows.length;
   status.textContent = rows.length ? "" : "No activity recorded yet.";
 }
@@ -120,7 +163,14 @@ clearButton.addEventListener("click", () => {
 });
 
 if (browserApi.idle && browserApi.alarms) {
-  void loadActivity().catch(report);
+  const refresh = () => void loadActivity().catch(report);
+  refresh();
+  browserApi.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[STORAGE_KEYS.activity] && !document.hidden) refresh();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
 } else {
   status.textContent = "Activity tracking is available in Chrome.";
 }

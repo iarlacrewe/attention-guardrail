@@ -21,14 +21,29 @@ export interface XUsage {
   counting: boolean;
 }
 
-export function isXPage(url: string | undefined): boolean {
+function webHost(url: string | undefined): string | undefined {
   try {
     const page = new URL(url ?? "");
-    return (page.protocol === "http:" || page.protocol === "https:") &&
-      /(^|\.)(x|twitter)\.com$/i.test(page.hostname.replace(/\.$/, ""));
+    if (page.protocol !== "http:" && page.protocol !== "https:") return undefined;
+    return page.hostname.replace(/\.$/, "") || undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+function isXHost(host: string): boolean {
+  return /(^|\.)(x|twitter)\.com$/.test(host);
+}
+
+export function isXPage(url: string | undefined): boolean {
+  return isXHost(webHost(url) ?? "");
+}
+
+export function screenTimeDomain(url: string | undefined): string | undefined {
+  const host = webHost(url);
+  if (!host) return undefined;
+  if (isXHost(host)) return "x.com";
+  return host.replace(/^www\./, "");
 }
 
 export function activityStart(row: ActivityRow): number {
@@ -51,14 +66,33 @@ export function recordBlockedAttempt(rows: ActivityRows, domain: string, at: num
   getBucket(rows, domain, at).blockedAttempts += 1;
 }
 
-export function recordXTime(rows: ActivityRows, start: number, end: number): void {
+export function recordSiteTime(rows: ActivityRows, domain: string, start: number, end: number): void {
   let cursor = start;
   while (cursor < end) {
-    const row = getBucket(rows, "x.com", cursor);
+    const row = getBucket(rows, domain, cursor);
     const through = Math.min(end, row.start + BUCKET_MS);
     row.activeMs += through - cursor;
     cursor = through;
   }
+}
+
+export function screenTimeBySite(rows: ActivityRow[], period: string, now: number): [string, number][] {
+  const today = new Date(now);
+  today.setHours(0, 0, 0, 0);
+  const start = new Date(today);
+  if (period === "yesterday") start.setDate(start.getDate() - 1);
+  if (period === "week") start.setDate(start.getDate() - 6);
+  const from = period === "all" ? -Infinity : start.getTime();
+  const end = period === "yesterday" ? today.getTime() : Infinity;
+
+  const sites = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.activeMs) continue;
+    const at = activityStart(row);
+    if (at < from || at >= end || at > now) continue;
+    sites.set(row.domain, (sites.get(row.domain) ?? 0) + row.activeMs);
+  }
+  return [...sites].sort(([a, first], [b, second]) => second - first || a.localeCompare(b));
 }
 
 export function localWeekStart(at: number): number {

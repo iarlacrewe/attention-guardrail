@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearActivityHistory, installActivityTracking, readActivityHistory, readXUsage, recordBlockedPage } from "./activity-history";
-import { activityByTimeOfDay, isXPage, recordXTime } from "@/shared/activity";
+import { activityByTimeOfDay, isXPage, recordSiteTime, screenTimeBySite, screenTimeDomain, type ActivityRows } from "@/shared/activity";
+
+type TabChange = { url?: string; audible?: boolean; mutedInfo?: { muted: boolean } };
+type UpdateListener = (id: number, change: TabChange, tab: { active: boolean }) => void;
 
 const browser = vi.hoisted(() => {
   const event = <T>() => {
@@ -14,13 +17,17 @@ const browser = vi.hoisted(() => {
       set: async (data: Record<string, unknown>) => { Object.assign(values, structuredClone(data)); }
     };
   };
-  const configuration = { idle: "active", url: "https://x.com/home", focused: true, incognito: false };
+  const defaults = {
+    tabId: 1, idle: "active", url: "https://x.com/home", focused: true, incognito: false,
+    audible: false, muted: false
+  };
+  const configuration = { ...defaults };
   return {
-    configuration,
+    defaults, configuration,
     storage: { local: storage(), session: storage() },
     runtime: { getURL: (path: string) => `chrome-extension://guardrail/${path}` },
     idle: {
-      queryState: async () => configuration.idle,
+      queryState: vi.fn(async () => configuration.idle),
       setDetectionInterval: vi.fn(),
       onStateChanged: event<string>()
     },
@@ -30,15 +37,20 @@ const browser = vi.hoisted(() => {
       onAlarm: event<{ name: string }>()
     },
     windows: {
-      getLastFocused: async () => ({ id: 1, focused: configuration.focused, incognito: configuration.incognito }),
+      getLastFocused: async () => ({
+        id: 1, focused: configuration.focused, incognito: configuration.incognito,
+        tabs: [{
+          id: configuration.tabId, active: true, url: configuration.url, incognito: configuration.incognito,
+          audible: configuration.audible, mutedInfo: { muted: configuration.muted }
+        }]
+      }),
       WINDOW_ID_NONE: -1,
       onFocusChanged: event<number>()
     },
     tabs: {
-      query: async () => [{ id: 1, url: configuration.url, incognito: configuration.incognito }],
       onActivated: event<unknown>(),
       onRemoved: event<number>(),
-      onUpdated: { addListener: vi.fn<(listener: (id: number, change: { url: string }, tab: { active: boolean }) => void) => void>() }
+      onUpdated: { addListener: vi.fn<(listener: UpdateListener) => void>() }
     }
   };
 });
@@ -50,13 +62,18 @@ vi.mock("./block-list", () => ({
 
 describe("local browser activity", () => {
   beforeEach(async () => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 0, 1, 12, 0).getTime());
-    Object.assign(browser.configuration, { idle: "active", url: "https://x.com/home", focused: true, incognito: false });
-    await clearActivityHistory();
+    Object.assign(browser.configuration, browser.defaults);
+    await browser.storage.local.set({ "guardrail:activity": undefined });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
 
-  it("records only active X time through tab, idle, and focus changes", async () => {
+  it("records focused website time through tab, idle, and focus changes", async () => {
     const start = Date.now();
     function at(seconds: number) {
       vi.mocked(Date.now).mockReturnValue(start + seconds * 1000);
@@ -86,9 +103,187 @@ describe("local browser activity", () => {
     at(125);
 
     const rows = await readActivityHistory();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ domain: "x.com", blockedAttempts: 0, activeMs: 35_000 });
+    expect(rows).toMatchObject([
+      { domain: "example.com", blockedAttempts: 0, activeMs: 15_000 },
+      { domain: "x.com", blockedAttempts: 0, activeMs: 35_000 }
+    ]);
     expect(await readXUsage(1)).toEqual({ visitMs: 35_000, weekMs: 35_000, counting: false });
+  });
+
+  it("keeps counting past five minutes without input while the focused tab plays sound", async () => {
+    const start = Date.now();
+    const config = browser.configuration;
+    config.url = "https://video.example.org/watch";
+    installActivityTracking();
+    expect(browser.idle.setDetectionInterval).toHaveBeenCalledWith(300);
+    expect(browser.idle.queryState).toHaveBeenCalledWith(300);
+    const [update] = browser.tabs.onUpdated.addListener.mock.lastCall!;
+    const at = (seconds: number) => vi.mocked(Date.now).mockReturnValue(start + seconds * 1000);
+    for (let minute = 1; minute <= 4; minute++) {
+      at(minute * 60);
+      browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    }
+    at(290);
+    config.audible = true;
+    update(1, { audible: true }, { active: true });
+    at(300);
+    config.idle = "idle";
+    browser.idle.onStateChanged.emit("idle");
+    at(360);
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    at(370);
+    config.muted = true;
+    update(1, { mutedInfo: { muted: true } }, { active: true });
+    at(380);
+    expect(await readActivityHistory()).toMatchObject([{ domain: "video.example.org", activeMs: 370_000 }]);
+    config.muted = false;
+    update(1, { mutedInfo: { muted: false } }, { active: true });
+    at(390);
+    config.audible = false;
+    update(1, { audible: false }, { active: true });
+    at(410);
+    expect(await readActivityHistory()).toMatchObject([{ activeMs: 380_000 }]);
+    config.audible = true;
+    update(1, { audible: true }, { active: true });
+    at(415);
+    expect(await readActivityHistory()).toMatchObject([{ activeMs: 385_000 }]);
+  });
+
+  it("excludes background audio, unfocused windows, private tabs and screen lock even during playback", async () => {
+    const start = Date.now();
+    const config = browser.configuration;
+    config.idle = "idle";
+    installActivityTracking();
+    const [update] = browser.tabs.onUpdated.addListener.mock.lastCall!;
+    update(2, { audible: true }, { active: false });
+    vi.mocked(Date.now).mockReturnValue(start + 5000);
+    expect(await readActivityHistory()).toEqual([]);
+    config.audible = true;
+    update(1, { audible: true }, { active: true });
+    vi.mocked(Date.now).mockReturnValue(start + 15000);
+    config.idle = "locked";
+    browser.idle.onStateChanged.emit("locked");
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    vi.mocked(Date.now).mockReturnValue(start + 25000);
+    config.idle = "idle";
+    config.focused = false;
+    browser.windows.onFocusChanged.emit(-1);
+    update(1, { audible: true }, { active: true });
+    vi.mocked(Date.now).mockReturnValue(start + 35000);
+    config.focused = true;
+    config.incognito = true;
+    browser.windows.onFocusChanged.emit(2);
+    vi.mocked(Date.now).mockReturnValue(start + 45000);
+    expect(await readXUsage(1)).toEqual({ visitMs: 10000, weekMs: 10000, counting: false });
+  });
+
+  it("stops audible playback time when Chrome omits the first focus loss", async () => {
+    const start = Date.now();
+    const config = browser.configuration;
+    config.idle = "idle";
+    config.audible = true;
+    installActivityTracking();
+    await readActivityHistory();
+    expect(vi.getTimerCount()).toBe(1);
+    config.focused = false;
+    vi.mocked(Date.now).mockReturnValue(start + 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    vi.mocked(Date.now).mockReturnValue(start + 30_000);
+    expect(await readXUsage(1)).toMatchObject({ visitMs: 1000, counting: false });
+    expect(vi.getTimerCount()).toBe(0);
+    config.focused = true;
+    browser.windows.onFocusChanged.emit(1);
+    vi.mocked(Date.now).mockReturnValue(start + 32_000);
+    expect(await readXUsage(1)).toMatchObject({ visitMs: 3000, counting: true });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("counts a muted tab during recent input and resumes a silent idle tab on input", async () => {
+    const start = Date.now();
+    const config = browser.configuration;
+    config.muted = true;
+    config.audible = true;
+    installActivityTracking();
+    vi.mocked(Date.now).mockReturnValue(start + 10_000);
+    config.idle = "idle";
+    browser.idle.onStateChanged.emit("idle");
+    vi.mocked(Date.now).mockReturnValue(start + 20_000);
+    expect(await readXUsage(1)).toEqual({ visitMs: 10000, weekMs: 10000, counting: false });
+    config.audible = false;
+    config.idle = "active";
+    browser.idle.onStateChanged.emit("active");
+    vi.mocked(Date.now).mockReturnValue(start + 25_000);
+    expect(await readXUsage(1)).toEqual({ visitMs: 15000, weekMs: 15000, counting: true });
+  });
+
+  it("attributes rapid navigation and tab switches to the correct sites without counting private or internal pages", async () => {
+    const start = Date.now();
+    const config = browser.configuration;
+    config.url = "https://www.example.org/start";
+    installActivityTracking();
+    const [navigate] = browser.tabs.onUpdated.addListener.mock.lastCall!;
+    vi.mocked(Date.now).mockReturnValue(start + 3000);
+    config.url = "https://docs.example.org/page";
+    navigate(1, { url: config.url }, { active: true });
+    vi.mocked(Date.now).mockReturnValue(start + 5000);
+    config.tabId = 2;
+    config.url = "https://example.org/other";
+    browser.tabs.onActivated.emit(undefined);
+    vi.mocked(Date.now).mockReturnValue(start + 9000);
+    config.incognito = true;
+    browser.windows.onFocusChanged.emit(2);
+    vi.mocked(Date.now).mockReturnValue(start + 15000);
+    config.incognito = false;
+    config.url = "chrome://settings";
+    browser.windows.onFocusChanged.emit(1);
+    vi.mocked(Date.now).mockReturnValue(start + 20000);
+    expect(await readActivityHistory()).toMatchObject([
+      { domain: "docs.example.org", activeMs: 2000 },
+      { domain: "example.org", activeMs: 7000 }
+    ]);
+    expect(await readXUsage(2)).toEqual({ visitMs: 0, weekMs: 0, counting: false });
+  });
+
+  it("counts a checkpoint once and restarts the live segment when clearing history", async () => {
+    const start = Date.now();
+    browser.configuration.url = "https://example.com/";
+    installActivityTracking();
+    vi.mocked(Date.now).mockReturnValue(start + 60_000);
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    vi.mocked(Date.now).mockReturnValue(start + 65_000);
+    expect(await readActivityHistory()).toMatchObject([{ domain: "example.com", activeMs: 65_000 }]);
+    expect(await readActivityHistory()).toMatchObject([{ domain: "example.com", activeMs: 65_000 }]);
+    await clearActivityHistory();
+    vi.mocked(Date.now).mockReturnValue(start + 70_000);
+    expect(await readActivityHistory()).toMatchObject([{ domain: "example.com", activeMs: 5000 }]);
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    vi.mocked(Date.now).mockReturnValue(start + 300_000);
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    expect(await readActivityHistory()).toMatchObject([{ domain: "example.com", activeMs: 5000 }]);
+  });
+
+  it("ranks only active time and uses local calendar days across midnight", () => {
+    const midnight = new Date(2026, 2, 9).getTime();
+    const rows: ActivityRows = {};
+    recordSiteTime(rows, "example.org", midnight - 5000, midnight + 1000);
+    recordSiteTime(rows, "docs.example.org", midnight, midnight + 2000);
+    recordSiteTime(rows, "old.example.org", new Date(2026, 2, 2).getTime(), new Date(2026, 2, 2).getTime() + 1000);
+    const all = [...Object.values(rows), { hour: midnight, domain: "blocked.org", timezoneOffset: 0, blockedAttempts: 3, activeMs: 0 }];
+    const now = midnight + 3000;
+    expect(screenTimeBySite(all, "today", now)).toEqual([["docs.example.org", 2000], ["example.org", 1000]]);
+    expect(screenTimeBySite(all, "yesterday", now)).toEqual([["example.org", 5000]]);
+    expect(screenTimeBySite(all, "week", now)).toEqual([["example.org", 6000], ["docs.example.org", 2000]]);
+    expect(screenTimeBySite(all, "all", now)).toHaveLength(3);
+  });
+
+  it("keeps only the hostname of web pages", () => {
+    expect(screenTimeDomain("http://www.Example.com.:8080/path?q=hidden#secret")).toBe("example.com");
+    expect(screenTimeDomain("https://localhost:3000")).toBe("localhost");
+    expect(screenTimeDomain("https://mobile.twitter.com/home")).toBe("x.com");
+    expect(screenTimeDomain("https://x.com.example.org")).toBe("x.com.example.org");
+    for (const url of ["file:///tmp/test", "chrome-extension://id/blocked.html", "about:blank", "invalid"]) {
+      expect(screenTimeDomain(url)).toBeUndefined();
+    }
   });
 
   it("rejects messages from frames and unknown domains and deduplicates repeated reports", async () => {
@@ -136,8 +331,8 @@ describe("local browser activity", () => {
 
   it("splits at a local quarter-hour boundary and accepts only X and Twitter domain suffixes", () => {
     const start = new Date(2026, 0, 1, 12, 14, 55).getTime();
-    const rows = {};
-    recordXTime(rows, start, start + 10_000);
+    const rows: ActivityRows = {};
+    recordSiteTime(rows, "example.com", start, start + 10_000);
     expect(activityByTimeOfDay(Object.values(rows), 15).slice(48, 51)).toMatchObject([
       { activeMs: 5000 }, { activeMs: 5000 }, { activeMs: 0 }
     ]);
