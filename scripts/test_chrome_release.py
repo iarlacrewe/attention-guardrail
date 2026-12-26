@@ -59,7 +59,11 @@ class ReleaseTest(unittest.TestCase):
 
             def api(self, path):
                 if path == f"commits/{MERGED}/pulls": return [PULL]
-                if path == f"commits/{SOURCE}/status": return {"statuses": [status or test.status]}
+                latest = status or test.status
+                if path == f"commits/{SOURCE}/statuses?per_page=100":
+                    return [{"context": "unrelated"}, latest, test.status]
+                if path == f"commits/{SOURCE}/status":
+                    return {"statuses": [{k: v for k, v in latest.items() if k != "creator"}]}
                 raise AssertionError(path)
 
             def run(self, run_id, attempt=None):
@@ -97,6 +101,14 @@ class ReleaseTest(unittest.TestCase):
         status = {**self.status, "state": "failure"}
         with self.assertRaisesRegex(ValueError, "has not passed"):
             release.promote(self.github(status=status), MERGED, self.directory / "promoted")
+
+    def test_newer_untrusted_success_cannot_reuse_an_older_maintainer_approval(self):
+        for creator in [{}, {"creator": {"login": "someone"}}]:
+            status = {k: v for k, v in self.status.items() if k != "creator"}
+            github = self.github(status={**status, **creator})
+            with self.subTest(creator=creator), self.assertRaisesRegex(ValueError, "maintainer"):
+                release.promote(github, MERGED, self.directory / "promoted")
+            self.assertEqual(github.downloads, 0)
 
     def test_altered_archive_invalidates_its_candidate_metadata(self):
         self.archive.write_bytes(self.archive.read_bytes() + b"changed")

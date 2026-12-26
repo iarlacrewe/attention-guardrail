@@ -192,7 +192,8 @@ def approve(github, output):
 def promote(github, merged_sha, output):
     require(SHA.fullmatch(merged_sha), "Invalid merged commit")
     source = merged_source(github.api(f"commits/{merged_sha}/pulls"), merged_sha)
-    statuses = github.api(f"commits/{source}/status")["statuses"]
+    # Only the newest-first status list includes the creator needed to authenticate approval.
+    statuses = github.api(f"commits/{source}/statuses?per_page=100")
     status = next((item for item in statuses if item.get("context") == CONTEXT), {})
     run_id, attempt, digest = validate_proof(status, source)
     run = github.run(run_id, attempt)
