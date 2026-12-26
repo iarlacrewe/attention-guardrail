@@ -8,9 +8,12 @@ function normalizeTabText(value: string): string {
 }
 
 export function detectHomeTab(tab: Element): SelectedHomeTimeline {
+  const pinned = tab.getAttribute("data-pinned-timeline");
+  if (pinned === "for-you") return "forYou";
+  if (pinned === "following") return "following";
   const labels = [tab.textContent ?? "", tab.getAttribute("aria-label") ?? ""].map(normalizeTabText);
-  if (labels.some((label) => /^(for you|para ti)$/.test(label))) return "forYou";
-  if (labels.some((label) => /^(following|siguiendo)$/.test(label))) return "following";
+  if (labels.some((label) => /^(for you|para ti|voor jou)$/.test(label))) return "forYou";
+  if (labels.some((label) => /^(following|siguiendo|volgend)$/.test(label))) return "following";
   return null;
 }
 

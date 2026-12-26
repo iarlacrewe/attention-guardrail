@@ -45,6 +45,21 @@
   :root.dark { color-scheme: light; }
   .dark body { background: #000; color: #e7e9ea; }
   .dark article { background: #000; }
+  body.native-settings header { position: fixed; inset: 1rem auto auto 1rem; width: 10rem; }
+  body.native-settings main { margin-inline: 12rem 1rem; max-width: none; }
+  body.native-settings [data-testid="primaryColumn"] { max-width: none; }
+  #settings-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+  #settings-columns[hidden] { display: none; }
+  #media-layer { position: fixed; inset: 0; z-index: 3; background: #242c30; }
+  #media-layer[hidden] { display: none; }
+  #media-dialog { position: relative; width: 100vw; height: 100%; min-width: 600px; overflow: hidden; }
+  #media-row { display: flex; width: 100%; height: 100%; }
+  #media-pane { position: relative; flex: 1; min-width: 0; }
+  #media-pane [data-testid='swipe-to-dismiss'] { height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  #media-pane img { width: 100%; height: 100%; object-fit: cover; }
+  #media-close { position: absolute; top: 12px; left: 12px; }
+  #media-comments { flex: none; width: 350px; padding-top: 1rem; background: black; }
+  @media (max-width: 1100px) { #media-comments { display: none; } }
 </style>
 <header role="banner"><nav aria-label="Primary">
   <a href="/home" data-testid="AppTabBar_Home_Link">Home</a>
@@ -72,21 +87,60 @@
   </div>
   <button id="new-posts" type="button" data-testid="pillButton">Show 71 posts</button>
   <h1 id="result-heading" hidden></h1>
+  <form id="native-search" action="/search" role="search" hidden><input type="search" name="q" aria-label="Search X" required></form>
+  <a id="explore-settings" href="/settings/explore" hidden>Explore settings</a>
+  <div role="dialog" aria-label="Explore settings" id="explore-dialog" hidden><a href="/explore">Close Explore settings</a></div>
+  <div id="settings-columns" hidden>
+    <section><h1>Settings</h1><a href="/settings/account">Your account</a><a href="/settings/privacy_and_safety">Privacy and safety</a><a href="/settings/notifications">Notification settings</a></section>
+    <section id="settings-detail"><h2>Account settings</h2><p>Manage account preferences.</p></section>
+  </div>
   <section id="feed" aria-label="Timeline: For you"></section>
 </section></div></main>
+<div role="dialog" id="media-layer" hidden><div role="dialog" id="media-dialog"><div id="media-row">
+  <div id="media-pane"><div data-testid="swipe-to-dismiss"><div style="width:869px;height:85vh">
+    <img alt="Native photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='900' height='900'%3E%3Crect width='900' height='900' fill='white'/%3E%3C/svg%3E">
+  </div></div><button id="media-close">Close media</button></div>
+  <section id="media-comments"><h2>Native replies</h2></section>
+</div></div></div>
 <script>
   const query = new URLSearchParams(location.search);
+  if (location.pathname === '/i/display' && sessionStorage.getItem('displaySettingsAlias')) location.replace('/settings/display');
   const main = document.querySelector('#feed');
+  if (query.has('inlineSuggestions')) {
+    const suggestions = document.createElement('aside');
+    suggestions.dataset.testid = 'whoToFollow';
+    suggestions.textContent = 'A quién seguir';
+    main.before(suggestions);
+  }
+  if (query.has('liveLegacy')) {
+    document.querySelector('header a[href="/settings"]').remove();
+    document.body.style.fontFamily = 'Times';
+    const nativeType = document.createElement('style');
+    nativeType.textContent = '[data-testid="tweetText"], [data-testid="tweetTextarea_0"] { font-family: TwitterChirp, -apple-system, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }';
+    document.head.append(nativeType);
+  }
   let tablist = document.querySelector('[role="tablist"]');
   if (query.has('spanish')) document.documentElement.lang = 'es';
   if (query.has('virtual')) main.classList.add('virtual');
   if (query.has('dark')) document.documentElement.classList.add('dark');
   function renderRoute() {
     const home = location.pathname === '/home';
+    document.getElementById('media-layer').hidden = !(/\/(?:photo|header_photo)$|\/(?:photo|video)\/\d+$/.test(location.pathname));
+    const settings = location.pathname.startsWith('/settings') && location.pathname !== '/settings/explore';
+    const explore = location.pathname === '/explore' || location.pathname === '/settings/explore';
+    document.getElementById('native-search').hidden = !explore && location.pathname !== '/search';
+    document.getElementById('explore-settings').hidden = !explore;
+    document.getElementById('explore-dialog').hidden = location.pathname !== '/settings/explore';
+    document.body.classList.toggle('native-settings', settings);
+    const primary = document.querySelector('#page-frame > section');
+    if (settings) primary.removeAttribute('data-testid');
+    else primary.setAttribute('data-testid', 'primaryColumn');
+    document.getElementById('settings-columns').hidden = !settings;
+    main.hidden = settings;
     for (const id of ['feed-header', 'composer', 'new-posts']) document.getElementById(id).hidden = !home;
     const results = document.getElementById('result-heading');
-    results.hidden = location.pathname !== '/search';
-    results.textContent = `Search results for ${new URLSearchParams(location.search).get('q') ?? ''}`;
+    results.hidden = location.pathname !== '/search' && !query.has('missingPost');
+    results.textContent = query.has('missingPost') ? 'Post unavailable' : `Search results for ${new URLSearchParams(location.search).get('q') ?? ''}`;
     document.title = home ? 'X Home fixture' : (results.hidden ? 'Profile fixture' : 'Search fixture');
   }
   document.addEventListener('click', (event) => {
@@ -96,6 +150,11 @@
     history.pushState(null, '', profile.href);
     renderRoute();
   });
+  document.getElementById('media-close').onclick = () => {
+    const target = location.pathname.includes('/status/') ? location.pathname.replace(/\/(?:photo|video)\/\d+$/, '') : '/someone';
+    history.pushState(null, '', target);
+    renderRoute();
+  };
   window.addEventListener('popstate', renderRoute);
   renderRoute();
   if (query.has('spanish')) {
@@ -105,6 +164,12 @@
     document.querySelector('[data-testid="tweetTextarea_0"]').setAttribute("aria-label", "¿Qué está pasando?");
     document.querySelector('[data-testid="tweetButtonInline"]').textContent = 'Postear';
     document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
+  }
+  if (query.has('dutch')) {
+    document.documentElement.lang = 'nl';
+    tablist.children[0].textContent = 'Voor jou';
+    tablist.children[1].textContent = 'Volgend';
+    document.querySelector('[data-testid="AppTabBar_Profile_Link"]').lastChild.textContent = 'Profiel';
   }
   document.addEventListener('click', (event) => {
     if (!tablist.contains(event.target) || !event.target.matches('[role="tab"], [data-slot="xds-tabs-trigger"]')) return;
@@ -120,7 +185,7 @@
   });
   const audit = JSON.parse(sessionStorage.getItem('audit') || '[]');
   const record = (event) => { audit.push(event); sessionStorage.setItem('audit', JSON.stringify(audit)); };
-  const frame = query.has('frame');
+  const frame = query.has('frame') || query.has('rebuilt');
 
   const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${path}"></path></svg>`;
   const repostIcon = 'M2 7l4-4 4 4M6 3v14a2 2 0 0 0 2 2h4m10-2-4 4-4-4m4 4V7a2 2 0 0 0-2-2h-4';
@@ -293,7 +358,80 @@
     insertPost(102);
     renderRoute();
   };
-  const count = query.has('short') ? 1 : 14;
-  for (let i = 0; i < count; i++) insertPost(101 + i);
+  const count = query.has('missingPost') ? 0 : query.has('short') ? 1 : 14;
+  const freshHome = location.pathname === '/home' && sessionStorage.getItem('nextHomeFirstId');
+  const firstPost = freshHome ? Number(freshHome) : 101;
+  if (freshHome) sessionStorage.setItem('nextHomeFirstId', String(firstPost + 100));
+  for (let i = 0; i < count; i++) insertPost(firstPost + i);
+  if (query.has('grokPromotion')) {
+    const label = query.has('spanish') ? 'Prueba en Grok Bot' : 'Try Grok Bot';
+    document.querySelector('#post-101 [data-testid="tweetText"]').textContent = label;
+    if (query.has('grokList')) document.querySelector('#post-101 [data-testid="tweetText"]').innerHTML = `<ul><li data-index="0"><button><p>${label}</p></button></li></ul>`;
+    const promotion = document.createElement(query.has('grokList') ? 'li' : 'div');
+    promotion.id = 'grok-promotion';
+    if (query.has('grokList')) promotion.dataset.index = '3';
+    else promotion.dataset.testid = 'cellInnerDiv';
+    promotion.style.cssText = 'position: absolute; width: 100%; transform: translateY(1276px)';
+    promotion.innerHTML = `<div><button><div>Ask Grok</div><div><div><p>${label}</p></div></div></button></div>`;
+    if (query.has('grokList')) {
+      const list = document.createElement('ul');
+      list.append(promotion);
+      main.append(list);
+    } else main.append(promotion);
+  }
+  if (query.has('rebuilt')) {
+    const sidebar = document.createElement('div');
+    sidebar.setAttribute('data-app-frame-nav', '');
+    const old = document.querySelector('header[role="banner"]');
+    sidebar.innerHTML = '<a href="/home" id="native-logo">X</a>' + old.innerHTML + '<button id="native-account">Account</button>';
+    old.replaceWith(sidebar);
+    const primary = document.querySelector('[data-testid="primaryColumn"]');
+    primary.removeAttribute('data-testid');
+    const field = document.createElement('textarea');
+    field.setAttribute('aria-multiline', 'true');
+    field.setAttribute('aria-label', '¿Qué está pasando?');
+    document.querySelector('[data-testid="tweetTextarea_0"]').replaceWith(field);
+    for (const [tab, pinned] of [...tablist.querySelectorAll('[role="tab"]')].slice(0, 2).map((tab, i) => [tab, i ? 'following' : 'for-you'])) {
+      const label = tab.textContent;
+      tab.setAttribute('data-pinned-timeline', pinned);
+      tab.innerHTML = `<span aria-hidden="true" style="visibility:hidden;position:absolute">${label}</span><span>${label}</span>`;
+    }
+    const rail = document.querySelector('aside');
+    rail.removeAttribute('data-testid');
+    rail.removeAttribute('aria-label');
+    rail.id = 'rebuilt-right-rail';
+    const dock = document.getElementById('drawers');
+    dock.setAttribute('data-slot', 'xds-dock');
+    for (const el of dock.querySelectorAll('[data-testid]')) el.removeAttribute('data-testid');
+    const sprites = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    sprites.style.display = 'none';
+    for (const action of ['Repost', 'Like', 'Bookmark']) {
+      const sources = [...main.querySelectorAll(`button[aria-label="${action}"] svg`)];
+      const symbol = document.createElementNS(sprites.namespaceURI, 'symbol');
+      symbol.id = 'native-' + action;
+      symbol.innerHTML = sources[0].innerHTML;
+      sprites.append(symbol);
+      for (const source of sources) source.innerHTML = `<use href="#${symbol.id}"/>`;
+    }
+    document.body.append(sprites);
+    if (location.pathname.startsWith('/settings/')) {
+      document.getElementById('explore-dialog').hidden = true;
+      const backdrop = document.createElement('div');
+      backdrop.setAttribute('data-slot', 'xds-modal-backdrop');
+      backdrop.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:50';
+      const viewport = document.createElement('div');
+      viewport.setAttribute('data-slot', 'xds-modal-viewport');
+      viewport.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;z-index:50;pointer-events:none';
+      viewport.innerHTML = '<div role="dialog" data-slot="xds-modal-surface" style="width:960px;max-width:100%;height:500px;background:Canvas;contain:layout paint;pointer-events:auto"><h2>Native settings</h2><button>Account details</button></div>';
+      document.body.append(backdrop, viewport);
+      setTimeout(() => {
+        const nav = document.querySelector('[data-focusdeck-home-nav]');
+        if (nav && !nav.closest('[data-slot="xds-modal-surface"]')) {
+          nav.setAttribute('aria-hidden', 'true');
+          nav.setAttribute('data-base-ui-inert', '');
+        }
+      }, 50);
+    }
+  }
 </script>
 </html>

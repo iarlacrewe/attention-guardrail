@@ -1,5 +1,8 @@
 import { browserApi } from "@/shared/browser-polyfill";
 import { normalizeDomain } from "@/shared/domains";
+import { createBrandMark, createBrandWordmark } from "@/shared/branding";
+
+document.querySelector(".brand")?.replaceChildren(createBrandMark("brand-icon"), createBrandWordmark("brand-wordmark"));
 
 const supplied = new URLSearchParams(location.search).get("domain");
 const domain = normalizeDomain(supplied ?? "");

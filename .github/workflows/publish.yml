@@ -1,0 +1,41 @@
+name: Publish verified Chrome candidate
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  statuses: read
+
+jobs:
+  submit-to-store:
+    if: vars.CHROME_WEB_STORE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: chrome-web-store
+    timeout-minutes: 10
+    concurrency:
+      group: chrome-web-store
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the exact candidate verified before merge
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/chrome_release.py promote --sha "$GITHUB_SHA"
+      - name: Submit the tested ZIP without rebuilding
+        env:
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+          CANDIDATE_ARCHIVE: ${{ steps.candidate.outputs.archive }}
+        run: bash scripts/submit-chrome-release.sh "release/$CANDIDATE_ARCHIVE"
