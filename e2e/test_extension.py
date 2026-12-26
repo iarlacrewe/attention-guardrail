@@ -17,7 +17,7 @@ EXTENSION = ROOT / "dist" / "chrome"
 FEED = "https://x.com/home"
 FIXTURE = Path(__file__).with_name("feed.html")
 FIREFOX_FIXTURE = os.environ.get("FEED_BROWSER") == "firefox-fixture"
-NATIVE_ROUTES = {"/home", "/search", "/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/settings", "/settings/account", "/settings/privacy_and_safety", "/settings/notifications", "/settings/explore", "/explore", "/someone/media", "/someone/followers", "/someone/status/101/analytics"}
+NATIVE_ROUTES = {"/home", "/search", "/founder", "/someone", "/someone/status/101", "/i/web/status/101", "/settings", "/settings/account", "/settings/privacy_and_safety", "/settings/notifications", "/settings/explore", "/settings/display", "/explore", "/someone/media", "/someone/followers", "/someone/status/101/analytics"}
 DIRECT_NATIVE_ROUTES = {"/search-advanced", "/hashtag/test", "/explore/tabs/trending", "/compose/post", "/compose/drafts", "/i/display",
                         "/someone/with_replies", "/someone/following", "/someone/photo", "/someone/header_photo", "/founder/photo", "/compose/post/unsent/drafts"}
 REDIRECT_ROUTES = {"/", "/home/", "/notifications", "/notifications/mentions", "/messages", "/grok", "/i/history", "/i/bookmarks",
@@ -155,6 +155,44 @@ class ExtensionTest(unittest.TestCase):
         self.start("?dutch&dark&liveLegacy")
         assert_home_contract(self.page)
         with TemporaryDirectory(prefix="guardrail-dutch-smoke-") as output:
+            check_native_routes(self.page, Path(output))
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_rebuilt_home_recognizes_pinned_tabs_and_hides_native_shell_without_testids(self):
+        self.start("?rebuilt&spanish&dark")
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        expect(self.page.locator("main textarea[aria-multiline=true]")).to_be_visible()
+        for selector in ["#native-logo", "#native-account"]:
+            expect(self.page.locator(selector)).to_be_hidden()
+        expect(self.page.locator("#rebuilt-right-rail")).to_be_hidden()
+        expect(self.page.locator("[data-slot=xds-dock]")).to_be_hidden()
+        expect(self.page.get_by_role("tab").filter(visible=True)).to_have_count(2)
+        expect(self.page.locator("[data-guardrail-action-row] svg use")).to_have_count(3)
+        check_next(self.page)
+        self.focused(102)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("2 / 20")
+        self.assertEqual(self.audit(), [])
+
+    def test_rebuilt_settings_modal_keeps_navigation_accessible_and_unobscured(self):
+        for width in [1440, 900, 760]:
+            with self.subTest(width=width):
+                self.page.set_viewport_size({"width": width, "height": 900})
+                self.page.goto("https://x.com/settings/explore?rebuilt")
+                expect(self.page.locator("[data-slot=xds-modal-surface]")).to_be_visible()
+                self.page.wait_for_timeout(100)
+                self.assert_simple_navigation()
+                dialog = self.page.locator("[data-slot=xds-modal-surface]").bounding_box()
+                nav = self.page.locator("[data-focusdeck-home-nav]").bounding_box()
+                self.assertGreaterEqual(dialog["x"] if width > 860 else dialog["y"], nav["x"] + nav["width"] if width > 860 else nav["y"] + nav["height"])
+                self.page.get_by_role("link", name="Home", exact=True).click()
+                expect(self.page).to_have_url(FEED)
+                expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+
+    def test_release_check_accepts_native_display_redirect_without_charging_settings(self):
+        self.start("?spanish&dark&liveLegacy")
+        self.page.evaluate("sessionStorage.setItem('displaySettingsAlias', 'true')")
+        with TemporaryDirectory(prefix="guardrail-settings-alias-") as output:
             check_native_routes(self.page, Path(output))
         expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
         self.assertEqual(self.audit(), [])

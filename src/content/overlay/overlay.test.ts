@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverlayController } from "./overlay";
 
+vi.mock("@/shared/branding", () => ({
+  createBrandMark: () => document.createElementNS("http://www.w3.org/2000/svg", "svg"),
+  createBrandWordmark: () => document.createElementNS("http://www.w3.org/2000/svg", "svg")
+}));
+
 type Listener = (event: Event) => void;
 let documentRoot: ModalElement;
 let activeElement: ModalElement | null;

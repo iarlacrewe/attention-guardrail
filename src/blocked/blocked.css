@@ -1,8 +1,8 @@
 :root {
   color-scheme: light dark;
   font: 16px / 1.55 system-ui, sans-serif;
-  color: #222130;
-  background: #f5f4f0;
+  color: #263733;
+  background: #f3eee3;
 }
 
 body {
@@ -19,7 +19,7 @@ main {
 }
 
 .brand {
-  color: #52526b;
+  color: #58695f;
   font-size: .9rem;
   font-weight: 650;
 }
@@ -35,7 +35,7 @@ button {
   border: 0;
   border-radius: 6px;
   padding: .6rem 1rem;
-  background: #3346d3;
+  background: #4b5f73;
   color: white;
   font: inherit;
   font-weight: 650;
@@ -48,6 +48,10 @@ button:focus-visible {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root { color: #e9e7f1; background: #201f2b; }
-  .brand { color: #c2bfd4; }
+  :root { color: #f3eee3; background: #182522; }
+  .brand { color: #afbfb2; }
 }
+
+.brand { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
+.brand-icon { width: 32px; height: 32px; flex: none; }
+.brand-wordmark { width: 226px; max-width: calc(100% - 44px); height: auto; }

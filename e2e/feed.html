@@ -104,6 +104,7 @@
 </div></div></div>
 <script>
   const query = new URLSearchParams(location.search);
+  if (location.pathname === '/i/display' && sessionStorage.getItem('displaySettingsAlias')) location.replace('/settings/display');
   const main = document.querySelector('#feed');
   if (query.has('inlineSuggestions')) {
     const suggestions = document.createElement('aside');
@@ -184,7 +185,7 @@
   });
   const audit = JSON.parse(sessionStorage.getItem('audit') || '[]');
   const record = (event) => { audit.push(event); sessionStorage.setItem('audit', JSON.stringify(audit)); };
-  const frame = query.has('frame');
+  const frame = query.has('frame') || query.has('rebuilt');
 
   const icon = (path) => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="${path}"></path></svg>`;
   const repostIcon = 'M2 7l4-4 4 4M6 3v14a2 2 0 0 0 2 2h4m10-2-4 4-4-4m4 4V7a2 2 0 0 0-2-2h-4';
@@ -371,6 +372,60 @@
     promotion.style.cssText = 'position: absolute; width: 100%; transform: translateY(1276px)';
     promotion.innerHTML = `<div><button><div>Ask Grok</div><p>${label}</p></button></div>`;
     main.append(promotion);
+  }
+  if (query.has('rebuilt')) {
+    const sidebar = document.createElement('div');
+    sidebar.setAttribute('data-app-frame-nav', '');
+    const old = document.querySelector('header[role="banner"]');
+    sidebar.innerHTML = '<a href="/home" id="native-logo">X</a>' + old.innerHTML + '<button id="native-account">Account</button>';
+    old.replaceWith(sidebar);
+    const primary = document.querySelector('[data-testid="primaryColumn"]');
+    primary.removeAttribute('data-testid');
+    const field = document.createElement('textarea');
+    field.setAttribute('aria-multiline', 'true');
+    field.setAttribute('aria-label', '¿Qué está pasando?');
+    document.querySelector('[data-testid="tweetTextarea_0"]').replaceWith(field);
+    for (const [tab, pinned] of [...tablist.querySelectorAll('[role="tab"]')].slice(0, 2).map((tab, i) => [tab, i ? 'following' : 'for-you'])) {
+      const label = tab.textContent;
+      tab.setAttribute('data-pinned-timeline', pinned);
+      tab.innerHTML = `<span aria-hidden="true" style="visibility:hidden;position:absolute">${label}</span><span>${label}</span>`;
+    }
+    const rail = document.querySelector('aside');
+    rail.removeAttribute('data-testid');
+    rail.removeAttribute('aria-label');
+    rail.id = 'rebuilt-right-rail';
+    const dock = document.getElementById('drawers');
+    dock.setAttribute('data-slot', 'xds-dock');
+    for (const el of dock.querySelectorAll('[data-testid]')) el.removeAttribute('data-testid');
+    const sprites = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    sprites.style.display = 'none';
+    for (const action of ['Repost', 'Like', 'Bookmark']) {
+      const sources = [...main.querySelectorAll(`button[aria-label="${action}"] svg`)];
+      const symbol = document.createElementNS(sprites.namespaceURI, 'symbol');
+      symbol.id = 'native-' + action;
+      symbol.innerHTML = sources[0].innerHTML;
+      sprites.append(symbol);
+      for (const source of sources) source.innerHTML = `<use href="#${symbol.id}"/>`;
+    }
+    document.body.append(sprites);
+    if (location.pathname.startsWith('/settings/')) {
+      document.getElementById('explore-dialog').hidden = true;
+      const backdrop = document.createElement('div');
+      backdrop.setAttribute('data-slot', 'xds-modal-backdrop');
+      backdrop.style.cssText = 'position:fixed;inset:0;background:#0006;z-index:50';
+      const viewport = document.createElement('div');
+      viewport.setAttribute('data-slot', 'xds-modal-viewport');
+      viewport.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;z-index:50;pointer-events:none';
+      viewport.innerHTML = '<div role="dialog" data-slot="xds-modal-surface" style="width:960px;max-width:100%;height:500px;background:Canvas;contain:layout paint;pointer-events:auto"><h2>Native settings</h2><button>Account details</button></div>';
+      document.body.append(backdrop, viewport);
+      setTimeout(() => {
+        const nav = document.querySelector('[data-focusdeck-home-nav]');
+        if (nav && !nav.closest('[data-slot="xds-modal-surface"]')) {
+          nav.setAttribute('aria-hidden', 'true');
+          nav.setAttribute('data-base-ui-inert', '');
+        }
+      }, 50);
+    }
   }
 </script>
 </html>

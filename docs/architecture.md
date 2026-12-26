@@ -35,7 +35,7 @@ Like and Dislike use X's native actions and advance after success. The action or
 
 ## Verification and delivery
 
-Run `npm run typecheck`, `npm test`, and `npm run release:chrome`. The Chromium suite installs the built Manifest V3 extension and uses deterministic fixtures for X's supported DOM variants. It checks short and tall posts, virtual rows, DOM remounts, explicit actions, playback, quota recovery, and activity settings. GitHub Actions packages verified default-branch builds. Store upload is a separate step gated by version tags and configuration. See [Chrome releases](chrome-releases.md).
+Run `npm run typecheck`, `npm test`, and `npm run release:chrome`. The Chromium suite installs the built Manifest V3 extension and uses deterministic fixtures for X's supported DOM variants. It checks short and tall posts, virtual rows, DOM remounts, explicit actions, playback, quota recovery, and activity settings. CI versions and packages candidates before merge. The Mac validates the exact ZIP on signed-in X; screenshot review records the required `release/live-x` status. Merging submits that same ZIP only when its source tree matches the merged tree. See [Chrome releases](chrome-releases.md).
 
 The fixtures can prove layout and extension behavior against the modeled DOM. A signed-in desktop Chrome smoke test is still needed for X rollout variants and live native menu behavior.
 

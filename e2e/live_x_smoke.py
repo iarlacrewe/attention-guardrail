@@ -11,6 +11,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import time
 from zipfile import ZipFile
+from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -23,7 +24,8 @@ DISTRACTIONS = re.compile(
     r"A quién seguir|Prueba en Grok Bot|Try Grok Bot)$", re.I
 )
 EXTRA_CHROME = (
-    "[data-testid='sidebarColumn'], [data-testid='whoToFollow'], "
+    "[data-testid='sidebarColumn'], [data-testid='whoToFollow'], [data-app-frame-nav], "
+    "aside:not(main aside, [role='dialog'] aside), [data-slot='xds-dock'], "
     "[data-testid='SideNav_NewTweet_Button'], [data-testid='GrokDrawer'], "
     "[data-testid='DMDrawer'], [aria-label='Timeline: Trending now'], "
     "button[aria-label='Grok'], button[aria-label='Chat'], "
@@ -42,8 +44,12 @@ def assert_home_contract(page):
         "return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; }"
     ):
         errors.append("the focused post is outside the viewport")
-    if not page.locator("[data-testid='tweetTextarea_0'], [data-slot='composer'] [contenteditable]").filter(visible=True).count():
+    if not page.locator("[data-testid='tweetTextarea_0'], [data-slot='composer'] [contenteditable], main textarea[aria-multiline='true']").filter(visible=True).count():
         errors.append("the Home composer is missing")
+    try:
+        expect(page.locator(EXTRA_CHROME).filter(visible=True)).to_have_count(0)
+    except AssertionError:
+        pass
     extra = page.locator(EXTRA_CHROME).filter(visible=True).evaluate_all(
         "els => els.map(el => el.getAttribute('data-testid') || el.getAttribute('aria-label') || el.tagName)")
     distractions = page.get_by_text(DISTRACTIONS).filter(visible=True).evaluate_all(
@@ -79,7 +85,7 @@ def assert_home_contract(page):
     captions = [label.strip().lower() for label in labels.all_inner_texts()]
     if len(captions) != 4 or captions[:3] != ["home", "search", "settings"] or not captions[3] or page.locator(NAV).nth(3).get_attribute("data-guardrail-profile") is None:
         errors.append("sidebar must show Home, Search, Settings and Profile in that order")
-    native_text = page.locator("[data-testid='tweetText'], [data-slot='tweet-text'], [data-testid='tweetTextarea_0']").first
+    native_text = page.locator("[data-testid='tweetText'], [data-slot='tweet-text'], [data-testid='tweetTextarea_0'], main textarea[aria-multiline='true']").first
     if native_text.count():
         font = native_text.evaluate("el => getComputedStyle(el).fontFamily")
         for selector in ("[data-focusdeck-home-nav]", "[data-guardrail-post-metadata]", "[data-guardrail-usage] dd"):
@@ -87,6 +93,8 @@ def assert_home_contract(page):
                 errors.append("extension typography differs from native X text")
                 break
     action_icons = page.locator("[data-guardrail-action-row] svg").filter(visible=True)
+    if action_icons.count() != 5:
+        errors.append("each post action must show an icon")
     centers = action_icons.evaluate_all("els => els.map(el => { const r = el.getBoundingClientRect(); return r.x + r.width / 2; })")
     if len(centers) == 5:
         gaps = [b - a for a, b in zip(centers, centers[1:])]
@@ -136,8 +144,14 @@ def assert_sidebar_contract(page):
         expect(link.locator("svg")).to_be_visible()
         assert link.evaluate("el => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return !!hit && el.contains(hit); }"), "A native overlay blocks the sidebar"
     expect(nav.locator("input")).to_have_count(0)
-    for native in page.locator("[role='banner'], [data-testid='sidebarColumn'], [data-testid='GrokDrawer'], [data-testid='DMDrawer']").all():
+    for native in page.locator("[role='banner'], [data-app-frame-nav], aside:not(main aside, [role='dialog'] aside), [data-slot='xds-dock'], [data-testid='sidebarColumn'], [data-testid='GrokDrawer'], [data-testid='DMDrawer']").all():
         expect(native).to_be_hidden()
+
+
+def read_daily_counter(page):
+    workers = getattr(page.context, "service_workers", [])
+    target = next((worker for worker in workers if worker.url.startswith("chrome-extension://") and worker.url.endswith("/background.js")), page)
+    return target.evaluate("async () => { const data = await chrome.storage.local.get('focusdeck:daily-usage'); return data['focusdeck:daily-usage'].global.postsViewed; }")
 
 
 def check_native_routes(page, output, known_posts=None):
@@ -192,10 +206,12 @@ def check_native_routes(page, output, known_posts=None):
         assert_sidebar_contract(page)
         expect(page.locator(FOCUSED)).to_have_count(0)
         expect(page.get_by_role("group", name="Post actions", exact=True)).to_have_count(0)
-        if name in ("account-settings", "explore-settings"):
+        settings_route = urlparse(page.url).path.startswith("/settings")
+        if settings_route:
             expect(page.locator("[data-guardrail-usage]")).to_have_count(0)
         else:
             expect(page.locator("[data-metric='daily']")).to_have_text(daily)
+        assert read_daily_counter(page) == int(daily.split("/")[0]), "A native route changed the worker's daily counter"
         if name == "explore":
             search = page.get_by_role("searchbox").or_(page.get_by_role("combobox", name=re.compile(r"search|buscar|búsqueda|zoek", re.I)))
             expect(search.filter(visible=True).first).to_be_visible()

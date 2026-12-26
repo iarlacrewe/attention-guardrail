@@ -45,7 +45,7 @@ npm run test:e2e
 
 The browser tests load `dist/chrome` into an isolated Chromium profile. All X requests are intercepted by a local test fixture. They exercise the keyboard, trackpad wheel events, native control selection, unavailable actions, and daily limits without touching a real account. `CHROME_EXECUTABLE` can point at an installed Chrome for Testing binary.
 
-Run the [signed-in X smoke test](docs/chrome-releases.md#validate-a-candidate-on-signed-in-x) before handing off a Chrome build for install. The fixtures cannot detect changes to the live X client.
+Run the [pre-merge signed-in X check](docs/chrome-releases.md#before-merge) on the exact CI candidate before handoff. After screenshot review, record the required live check; merging submits that same ZIP automatically. Fixtures cannot detect changes to the live X client.
 
 For the first X sign-in, use `--manual-login` with a dedicated `--profile`. Reuse that same profile and Chrome for Testing installation with `--non-interactive` afterward. Private test profiles and captures can be kept under the ignored `.local-testing/` directory.
 

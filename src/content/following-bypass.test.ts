@@ -50,6 +50,12 @@ const ENABLED_SETTINGS: SiteSettings = {
 };
 
 describe("Following bypass helpers", () => {
+  it.each([["for-you", "Para tiPara ti", "forYou"], ["following", "SiguiendoSiguiendo", "following"],
+    ["for-you", "おすすめおすすめ", "forYou"]])("recognizes pinned %s tabs despite decorative label copies", (pinned, label, selected) => {
+    const tab = { textContent: label, getAttribute: (name: string) => name === "data-pinned-timeline" ? pinned : null } as unknown as Element;
+    expect(detectHomeTab(tab)).toBe(selected);
+  });
+
   it.each([["Voor jou", "forYou"], ["Volgend", "following"]])("recognizes the Dutch %s tab", (label, selected) => {
     const tab = { textContent: label, getAttribute: () => null } as unknown as Element;
     expect(detectHomeTab(tab)).toBe(selected);

@@ -1,8 +1,9 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { generateIcons } from "./generate-icons.js";
+import { chromeCandidateVersion } from "./chrome-version.js";
 
 const browser = process.argv[2];
 
@@ -36,7 +37,11 @@ if (contentBuild.status !== 0) {
 
 const distDir = join(repoRoot, "dist", browser);
 mkdirSync(distDir, { recursive: true });
-copyFileSync(join(repoRoot, "src", `manifest.${browser}.json`), join(distDir, "manifest.json"));
+const manifest = JSON.parse(readFileSync(join(repoRoot, "src", `manifest.${browser}.json`), "utf8"));
+if (browser === "chrome" && process.env.CHROME_RELEASE_BUILD) {
+  manifest.version = chromeCandidateVersion(manifest.version, process.env.CHROME_RELEASE_BUILD);
+}
+writeFileSync(join(distDir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
 
 const iconsDir = join(distDir, "icons");
 await generateIcons(iconsDir);

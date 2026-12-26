@@ -9,3 +9,7 @@ Attention Guardrail keeps its settings and activity records in your browser prof
 The extension reads tab details to resume feed sessions, identify blocked navigations, and determine whether the active tab is on X. It keeps no copy of full browsing URLs, post text, or sign-in information in activity history. There is no analytics server or cloud sync.
 
 Explicit actions on X use its native controls and may cause X to send its usual requests.
+
+Chrome Web Store updates do not send your settings or activity history to the developer. Storage belongs to the extension ID; moving from an unpacked prototype to a different Store ID is a one-time migration. Updates to the same Store installation retain its local storage.
+
+Questions: [GitHub issues](https://github.com/iarlacrewe/attention-guardrail/issues). Keep account details and activity records out of public issues.
