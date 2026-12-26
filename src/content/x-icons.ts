@@ -1,4 +1,6 @@
 import notInterestedSvg from "./assets/x-not-interested.svg?raw";
+import homeSvg from "./assets/x-home.svg?raw";
+import settingsSvg from "./assets/x-settings.svg?raw";
 
 const SVG = "http://www.w3.org/2000/svg";
 const SHAPES = new Set(["path", "circle", "ellipse", "rect", "line", "polyline", "polygon"]);
@@ -15,6 +17,18 @@ function copyGeometry(source: Element, target: SVGElement, attributes: string[])
 
 function copyShapes(source: Element, target: SVGElement): void {
   for (const child of source.children) {
+    if (child.namespaceURI === SVG && child.localName === "use") {
+      const href = child.getAttribute("href") ?? child.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      if (!href?.startsWith("#") || !child.ownerDocument.getElementById(href.slice(1))) continue;
+      const use = document.createElementNS(SVG, "use");
+      use.setAttribute("href", href);
+      const style = getComputedStyle(child);
+      use.setAttribute("fill", style.fill === "none" ? "none" : "currentColor");
+      if (style.stroke && style.stroke !== "none") use.setAttribute("stroke", "currentColor");
+      copyGeometry(child, use, GEOMETRY);
+      target.append(use);
+      continue;
+    }
     if (child.namespaceURI !== SVG || (!SHAPES.has(child.localName) && child.localName !== "g")) continue;
     const shape = document.createElementNS(SVG, child.localName);
     copyGeometry(child, shape, GEOMETRY);
@@ -46,7 +60,7 @@ export function readXIcon(source?: Element | null): SVGSVGElement | null {
   icon.setAttribute("viewBox", "0 0 24 24");
   copyGeometry(original, icon, ["viewBox", "preserveAspectRatio"]);
   copyShapes(original, icon);
-  return icon.querySelector(Array.from(SHAPES).join(",")) ? icon : null;
+  return icon.querySelector([...SHAPES, "use"].join(",")) ? icon : null;
 }
 
 export function replaceIcon(control: Element, next: SVGSVGElement | null): void {
@@ -58,6 +72,16 @@ export function replaceIcon(control: Element, next: SVGSVGElement | null): void 
 
 export function createDislikeIcon(): SVGSVGElement {
   const svg = new DOMParser().parseFromString(notInterestedSvg, "image/svg+xml");
+  return document.importNode(svg.querySelector("svg")!, true);
+}
+
+export function createHomeIcon(): SVGSVGElement {
+  const svg = new DOMParser().parseFromString(homeSvg, "image/svg+xml");
+  return document.importNode(svg.querySelector("svg")!, true);
+}
+
+export function createSettingsIcon(): SVGSVGElement {
+  const svg = new DOMParser().parseFromString(settingsSvg, "image/svg+xml");
   return document.importNode(svg.querySelector("svg")!, true);
 }
 

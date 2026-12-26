@@ -2,20 +2,22 @@ name: Verify Chrome extension
 
 on:
   push:
+    branches-ignore: [main]
   pull_request:
   workflow_dispatch:
     inputs:
-      live_smoke_receipt:
-        description: "Signed-in X smoke receipt JSON. Required to promote an existing candidate from a version tag."
-        required: false
-        type: string
+      store_status_only:
+        description: Check Store OAuth and publication status without uploading
+        required: true
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   verify:
-    if: inputs.live_smoke_receipt == ''
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -30,41 +32,27 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - run: python -m unittest discover -s scripts -p 'test_*.py' -v
       - run: npm run release:chrome
+        env:
+          CHROME_RELEASE_BUILD: ${{ github.run_number }}
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: npm run test:e2e
         env:
           FEED_SCREENSHOT_DIR: test-previews
-      - name: Upload X Home browser previews
+      - name: Upload fixture browser previews
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: x-home-chromium-previews
           path: test-previews/*.png
           if-no-files-found: ignore
-      - name: Package Chrome release candidate
+      - name: Package immutable Chrome candidate
         id: package
-        if: >-
-          github.event_name == 'push' &&
-          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        shell: bash
-        run: |
-          version=$(node -p "require('./dist/chrome/manifest.json').version")
-          package_version=$(node -p "require('./package.json').version")
-          if [[ "$version" != "$package_version" ]]; then
-            echo "Chrome manifest version $version differs from package version $package_version."
-            exit 1
-          fi
-          cp LICENSE dist/chrome/
-          npm run pack:chrome
-          archive="attention-guardrail-chrome-v$version.zip"
-          cd release
-          unzip -tq "$archive"
-          sha256sum "$archive" > "$archive.sha256"
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
-          echo "artifact=chrome-candidate-v$version-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
-      - name: Upload Chrome candidate ZIP and checksum
+        if: github.event_name == 'push'
+        run: python scripts/chrome_release.py package --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" --attempt "$GITHUB_RUN_ATTEMPT"
+      - name: Upload Chrome candidate and source metadata
         if: steps.package.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
@@ -72,60 +60,22 @@ jobs:
           path: |
             release/${{ steps.package.outputs.archive }}
             release/${{ steps.package.outputs.archive }}.sha256
+            release/candidate.json
           if-no-files-found: error
 
-  submit-to-store:
-    if: >-
-      github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v') &&
-      inputs.live_smoke_receipt != '' &&
-      vars.CHROME_WEB_STORE_ENABLED == 'true'
+  store-status:
+    if: github.event_name == 'workflow_dispatch' && inputs.store_status_only
     runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      contents: read
-    timeout-minutes: 10
     environment: chrome-web-store
-    concurrency:
-      group: chrome-web-store
-      cancel-in-progress: false
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Confirm tagged commit is on the default branch
-        env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-        run: git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
-      - name: Verify and download the candidate tested on signed-in X
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          RECEIPT: ${{ inputs.live_smoke_receipt }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$(jq -er '.version' src/manifest.chrome.json)
-          [[ "$GITHUB_REF_NAME" == "v$version" ]]
-          run_id=$(jq -er 'select(.check == "signed-in-x-home-v1" and .result == "passed")
-            | .candidate_run | select(type == "number" and . > 0 and floor == .)' <<< "$RECEIPT")
-          digest=$(jq -er '.sha256 | select(test("^[a-f0-9]{64}$"))' <<< "$RECEIPT")
-
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" |
-            jq -e --arg sha "$GITHUB_SHA" --arg branch "$DEFAULT_BRANCH" '
-              .head_sha == $sha and .head_branch == $branch and .event == "push" and
-              .conclusion == "success" and .path == ".github/workflows/verify.yml"'
-
-          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
-            --name "chrome-candidate-v$version-$GITHUB_SHA" --dir release
-          cd release
-          archive="attention-guardrail-chrome-v$version.zip"
-          sha256sum -c "$archive.sha256"
-          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
-      - name: Submit to the Chrome Web Store
+      - name: Read Store status without uploading
         env:
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
           CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
           CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
-        run: bash scripts/submit-chrome-release.sh "release/attention-guardrail-chrome-$GITHUB_REF_NAME.zip"
+        run: bash scripts/submit-chrome-release.sh --status-only

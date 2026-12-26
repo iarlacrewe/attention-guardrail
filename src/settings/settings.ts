@@ -1,5 +1,6 @@
 import { browserApi } from "@/shared/browser-polyfill";
 import { DEFAULT_DAILY_LIMITS } from "@/shared/constants";
+import { createBrandMark, createBrandWordmark } from "@/shared/branding";
 import type { RuntimeMessage, RuntimeResponse } from "@/types/messages";
 import type { DailyLimitsConfig, DailyUsage, SessionConfig, ThemeMode } from "@/types/session";
 
@@ -291,5 +292,7 @@ clearDailyUsage.addEventListener("click", () => {
   });
 });
 
+document.querySelector(".brand-icon")?.replaceWith(createBrandMark("brand-icon"));
+document.querySelector(".masthead h1")?.replaceChildren(createBrandWordmark("brand-wordmark"));
 setDirty(false);
 void loadData();

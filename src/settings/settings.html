@@ -10,13 +10,7 @@
   <body>
     <div class="page">
       <header class="masthead">
-        <svg class="brand-icon" viewBox="0 0 16 16" width="40" height="40" aria-hidden="true">
-          <rect width="16" height="16" rx="3.5" fill="#3346d3" />
-          <rect x="5" y="3" width="8" height="7" rx="1.5" fill="#ffffff" fill-opacity="0.5" />
-          <rect x="3" y="6" width="8" height="7" rx="1.5" fill="#ffffff" />
-          <rect x="5" y="8" width="4" height="1" rx="0.5" fill="#3346d3" />
-          <rect x="5" y="10" width="2.5" height="1" rx="0.5" fill="#3346d3" />
-        </svg>
+        <svg class="brand-icon" aria-hidden="true"></svg>
         <div>
           <h1>Attention Guardrail</h1>
           <p>Manage your browsing settings. Everything stays on this device.</p>
@@ -27,19 +21,19 @@
         <section class="section" id="screenTime" aria-labelledby="screenTimeHeading" hidden>
           <h2 id="screenTimeHeading">Screen time</h2>
           <div class="group">
-            <div class="row screen-time-header">
-              <div>
+            <div class="screen-time-header">
+              <div class="usage-row">
                 <p id="screenTimeTotal" aria-live="polite"></p>
-                <p class="hint">The focused tab counts for five minutes after your last input, then only while it plays sound.</p>
+                <div class="segmented" id="screenTimePeriod" role="radiogroup" aria-label="Screen time period">
+                  <label><input type="radio" name="period" value="today" checked /><span>Today</span></label>
+                  <label><input type="radio" name="period" value="yesterday" /><span>Yesterday</span></label>
+                  <label><input type="radio" name="period" value="week" /><span>Last 7 days</span></label>
+                  <label><input type="radio" name="period" value="all" /><span>All time</span></label>
+                </div>
               </div>
-              <select id="screenTimePeriod" aria-label="Screen time period">
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="week">Last 7 days</option>
-                <option value="all">All time</option>
-              </select>
+              <p class="hint">The focused tab counts for five minutes after your last input, then only while it plays sound.</p>
             </div>
-            <ol id="screenTimeSites" aria-label="Time by website"></ol>
+            <ol id="screenTimeSites" class="usage" aria-label="Time by website"></ol>
           </div>
         </section>
 

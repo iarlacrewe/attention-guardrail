@@ -9,9 +9,9 @@
 .fd-root {
   --fd-font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", Arial,
     sans-serif;
-  --fd-font-display: ui-serif, "New York", "Iowan Old Style", Charter, "Bitstream Charter", Cambria, Georgia, serif;
-  --fd-radius-sheet: 20px;
-  --fd-radius-control: 12px;
+  --fd-font-display: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --fd-radius-sheet: 8px;
+  --fd-radius-control: 4px;
 
   pointer-events: none;
   font-family: var(--fd-font-ui);
@@ -22,42 +22,42 @@
 
 .fd-root.fd-theme-light {
   color-scheme: light;
-  --fd-surface: #ffffff;
+  --fd-surface: #faf7f1;
   --fd-surface-sunken: #f1f2f7;
-  --fd-ink: #1b1e3a;
-  --fd-muted: #5c6178;
-  --fd-line: #e1e3ec;
-  --fd-line-strong: #c9ccdb;
-  --fd-accent: #3346d3;
-  --fd-accent-hover: #2a3bb8;
-  --fd-accent-tint: #e9ebfc;
-  --fd-on-accent: #ffffff;
-  --fd-danger: #b8332b;
+  --fd-ink: #263733;
+  --fd-muted: #58695f;
+  --fd-line: #d8dccb;
+  --fd-line-strong: #a5b8a7;
+  --fd-accent: #4b5f73;
+  --fd-accent-hover: #3d5063;
+  --fd-accent-tint: #e1e9e4;
+  --fd-on-accent: #faf7f1;
+  --fd-danger: #9d4f3b;
   --fd-scrim: rgba(27, 30, 58, 0.38);
   --fd-shadow: 0 1px 2px rgba(27, 30, 58, 0.06), 0 12px 32px -8px rgba(27, 30, 58, 0.22);
   --fd-shadow-sheet: 0 2px 6px rgba(27, 30, 58, 0.08), 0 32px 64px -16px rgba(27, 30, 58, 0.36);
-  --fd-toast-bg: #1b1e3a;
-  --fd-toast-text: #eceefe;
+  --fd-toast-bg: #263733;
+  --fd-toast-text: #f3eee3;
 }
 
 .fd-root.fd-theme-dark {
   color-scheme: dark;
-  --fd-surface: #1b1e38;
-  --fd-surface-sunken: #14162b;
-  --fd-ink: #eceefe;
-  --fd-muted: #a1a6c6;
-  --fd-line: #2e3256;
-  --fd-line-strong: #41466f;
-  --fd-accent: #8e97ff;
-  --fd-accent-hover: #a7aeff;
-  --fd-accent-tint: #272b52;
-  --fd-on-accent: #12142a;
-  --fd-danger: #ff8f86;
+  --fd-surface: #20312d;
+  --fd-surface-sunken: #1c2b28;
+  --fd-ink: #f3eee3;
+  --fd-muted: #afbfb2;
+  --fd-line: #3a5047;
+  --fd-line-strong: #637d6e;
+  --fd-accent: #b1c9be;
+  --fd-accent-hover: #c5d8cd;
+  --fd-accent-tint: #2d443c;
+  --fd-on-accent: #182522;
+  --fd-danger: #e5ae89;
   --fd-scrim: rgba(8, 9, 22, 0.62);
   --fd-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -8px rgba(0, 0, 0, 0.6);
   --fd-shadow-sheet: 0 2px 6px rgba(0, 0, 0, 0.35), 0 32px 64px -16px rgba(0, 0, 0, 0.7);
-  --fd-toast-bg: #eceefe;
-  --fd-toast-text: #1b1e3a;
+  --fd-toast-bg: #f3eee3;
+  --fd-toast-text: #263733;
 }
 
 .fd-stack,
@@ -258,24 +258,12 @@ input {
 
 /* Brand colors stay fixed across themes, like the toolbar icon. */
 .fd-brand-mark {
-  width: 18px;
-  height: 18px;
+  width: 32px;
+  height: 32px;
   flex: none;
 }
 
-.fd-brand-mark-tile,
-.fd-brand-mark-line {
-  fill: #3346d3;
-}
-
-.fd-brand-mark-card {
-  fill: #ffffff;
-}
-
-.fd-brand-mark-back {
-  fill: #ffffff;
-  fill-opacity: 0.5;
-}
+.fd-brand-wordmark { width: 216px; height: auto; max-width: 100%; }
 
 .fd-modal-title {
   font-family: var(--fd-font-display);

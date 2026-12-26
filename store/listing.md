@@ -1,4 +1,4 @@
-# FocusDeck — Store Listing Reference
+# Attention Guardrail — Store Listing Reference
 
 > Use this file when filling out the Chrome Web Store and Firefox AMO submission forms.
 
@@ -6,7 +6,7 @@
 
 ## Extension Name
 
-FocusDeck: Intentional Feed
+Attention Guardrail
 
 ## Short Description (≤132 characters)
 
@@ -18,23 +18,14 @@ In Chrome, see how much time you spend on each website today, yesterday, over th
 
 **How it works**
 
-• On the home feed, FocusDeck asks how many posts you want: 10, 20, 30, or a custom number. The feed stays hidden until you start.
-• Only the focused post is visible, in X's own post UI. Move with J/K or the arrow keys.
-• When you reach your number, the session ends. Posts you've seen stay readable; the rest are locked.
-• An optional daily limit caps posts across all sessions and resets at local midnight.
-• Opening a post, thread, or media pauses the session, and coming back resumes it. Reading replies doesn't count.
-• Ads are always hidden. You can also hide X's right sidebar (Search stays) and Explore, Follow, and Premium.
-• Optionally, let the Following tab scroll freely without counting toward your limits.
-
-**What FocusDeck doesn't do**
-
-• Replace X's post UI. Posts look exactly as they do on X.
-• Act on its own. Open, Save, and Hide run only when you press them, and Save and Hide are limited to one per second.
-• Load remote code or send data anywhere. Settings and counts stay in your browser's local storage.
+• Choose a session size when opening For You or Following on X Home.
+• Read one post at a time. Repost, Bookmark, Like and Dislike use X’s native controls. Next skips without sending feedback.
+• Set an optional daily post limit across sessions. It resets at local midnight.
+• Settings and activity records stay in your browser profile.
 
 **Settings**
 
-Click the toolbar icon to open Settings. Set the daily limit and see today's count, hide distractions, let Following scroll freely, pick a theme (System, Light, or Dark), and clear an unfinished session.
+Click the toolbar icon to open Settings. Review screen time by website, set a daily post limit, block websites, choose a theme, and clear session data or browsing activity.
 
 **Keyboard shortcuts**
 
@@ -74,17 +65,17 @@ Stores settings, daily counts, session snapshots, website time totals, and block
 
 ### `tabs`
 Used to manage tabs and measure time spent on websites.
-1. When the user clicks the toolbar icon, FocusDeck queries open tabs to check if the Settings page is already open (to re-focus it rather than opening a duplicate).
+1. When the user clicks the toolbar icon, Attention Guardrail queries open tabs to check if the Settings page is already open (to re-focus it rather than opening a duplicate).
 2. The "Close tab" action in the daily-limit modal removes the current tab via `tabs.remove`.
 3. The `Open` action opens the focused post in an inactive background tab via `tabs.create` (same window when available).
-4. To resume an unfinished session only after its original tab has closed, FocusDeck checks which tab IDs are still open via `tabs.query`. Only numeric tab IDs are compared.
+4. To resume an unfinished session only after its original tab has closed, Attention Guardrail checks which tab IDs are still open via `tabs.query`. Only numeric tab IDs are compared.
 5. In Chrome, the extension reads the focused tab’s URL to record time by hostname and check for blocked sites. The activity report stores no full URLs.
 
 ### `idle` and `alarms`
 After five minutes without input, the extension counts time only when Chrome reports unmuted audio in the focused tab. It pauses on screen lock and saves totals every minute.
 
 ### Host permissions (`*://*.x.com/*`, `*://*.twitter.com/*`)
-Content scripts run only on X / Twitter pages to apply the focus layer, manage session state, and support user-initiated feed actions (Open, Save, Hide) using native page context.
+Content scripts run only on X / Twitter pages to apply the focus layer, manage session state, and support user-initiated feed actions such as Bookmark, Like and Dislike using native page context.
 
 ---
 
@@ -113,32 +104,27 @@ Content scripts run only on X / Twitter pages to apply the focus layer, manage s
 
 ## Privacy Policy URL
 
-`https://github.com/makeavish/FocusDeck/blob/main/docs/privacy-policy.md`
+`https://github.com/iarlacrewe/attention-guardrail/blob/main/docs/privacy-policy.md`
 
 ---
 
 ## Screenshots
 
-Located in `store/screenshots/`:
+Use the [Lantern Store assets](../store-assets/README.md). The 1280×800 screenshots use synthetic data.
 
-| # | File | Shows |
-|---|------|-------|
-| 1 | `1-settings.png` | Settings page: daily limit with today's count, feed options, theme, and session data |
-| 2 | `2-blocked-posts.png` | Active session: one focused post with the session counter and Open / Save / Hide bar |
-| 3 | `3-daily-limit.png` | Daily limit dialog: posts viewed today with Close tab and Open settings |
-| 4 | `4-session-start.png` | Session prompt: choose 10, 20, 30, or a custom number of posts |
-
-Screenshots show the X feed with names, handles, and profile photos masked.
-
-### Uploaded resolution
-All screenshots in `store/screenshots/` are 1280×800.
+| File | Shows |
+|------|-------|
+| `private-settings.png` | Screen time by website and the daily post limit |
+| `focused-reader.png` | A single focused post and its actions |
+| `session-boundary.png` | Choosing a session size |
+| `website-boundary.png` | A blocked website |
 
 ---
 
 ## Support URL
 
-GitHub Issues: `https://github.com/makeavish/FocusDeck/issues`
+GitHub Issues: `https://github.com/iarlacrewe/attention-guardrail/issues`
 
 ## Homepage URL
 
-`https://github.com/makeavish/FocusDeck`
+`https://github.com/iarlacrewe/attention-guardrail`

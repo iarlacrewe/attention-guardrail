@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-archive=${1:?Pass the verified Chrome ZIP path}
+archive=${1:?Pass the verified Chrome ZIP path or --status-only}
 : "${CWS_PUBLISHER_ID:?Set the Chrome Web Store publisher ID}"
 : "${CWS_CLIENT_ID:?Set the OAuth client ID}"
 : "${CWS_CLIENT_SECRET:?Set the OAuth client secret}"
@@ -24,6 +24,19 @@ store_request() {
   curl --silent --show-error --fail --max-time 90 --oauth2-bearer "$token" "$@"
 }
 
+status=$(store_request "$api/v2/$item:fetchStatus")
+if [[ $archive == --status-only ]]; then
+  jq '{publishedItemRevisionStatus, submittedItemRevisionStatus, takenDown, warned}' <<< "$status"
+  exit 0
+fi
+
+version=$(python3 -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))["version"])' "$archive")
+decision=$(printf '%s' "$status" | python3 "$(dirname "$0")/chrome_release.py" store-decision --version "$version")
+if [[ $decision == already-submitted ]]; then
+  printf 'Chrome version %s is already published or submitted.\n' "$version"
+  exit 0
+fi
+
 upload=$(store_request --header 'Content-Type: application/zip' --data-binary "@$archive" \
   "$api/upload/v2/$item:upload")
 state=$(jq -er '.uploadState' <<< "$upload")
@@ -40,6 +53,10 @@ if [[ $state != SUCCEEDED ]]; then
   exit 1
 fi
 
-store_request --header 'Content-Type: application/json' \
-  --data '{"publishType":"DEFAULT_PUBLISH"}' "$api/v2/$item:publish" >/dev/null
-printf 'Chrome Web Store accepted the submission for review.\n'
+submission=$(store_request --header 'Content-Type: application/json' \
+  --data '{"publishType":"DEFAULT_PUBLISH"}' "$api/v2/$item:publish")
+state=$(jq -er '.state' <<< "$submission")
+case "$state" in
+  PENDING_REVIEW|PUBLISHED|PUBLISHED_TO_TESTERS) printf 'Chrome Web Store submission state: %s\n' "$state" ;;
+  *) printf 'Unexpected Store submission state: %s. Check the Developer Dashboard.\n' "$state" >&2; exit 1 ;;
+esac

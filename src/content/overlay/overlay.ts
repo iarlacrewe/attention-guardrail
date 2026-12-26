@@ -3,15 +3,7 @@ import type { DeckViewState } from "@/core/deck-engine";
 import type { SessionConfig, ThemeMode } from "@/types/session";
 import { EXTENSION_NAME, OVERLAY_HOST_ID, OVERLAY_Z_INDEX } from "@/shared/constants";
 import overlayStyles from "@/content/overlay/styles.css?inline";
-
-// The FocusDeck mark on a 16px grid, matching src/icons/icon-toolbar.svg.
-const BRAND_MARK_SHAPES = [
-  { x: 0, y: 0, width: 16, height: 16, rx: 3.5, className: "fd-brand-mark-tile" },
-  { x: 5, y: 3, width: 8, height: 7, rx: 1.5, className: "fd-brand-mark-back" },
-  { x: 3, y: 6, width: 8, height: 7, rx: 1.5, className: "fd-brand-mark-card" },
-  { x: 5, y: 8, width: 4, height: 1, rx: 0.5, className: "fd-brand-mark-line" },
-  { x: 5, y: 10, width: 2.5, height: 1, rx: 0.5, className: "fd-brand-mark-line" }
-];
+import { createBrandMark, createBrandWordmark } from "@/shared/branding";
 
 export interface OverlayCallbacks {
   isRedesignedHome?: () => boolean;
@@ -635,24 +627,7 @@ export class OverlayController {
     const brand = document.createElement("p");
     brand.className = "fd-brand";
 
-    const svgNs = "http://www.w3.org/2000/svg";
-    const mark = document.createElementNS(svgNs, "svg");
-    mark.setAttribute("viewBox", "0 0 16 16");
-    mark.setAttribute("aria-hidden", "true");
-    mark.classList.add("fd-brand-mark");
-
-    for (const shape of BRAND_MARK_SHAPES) {
-      const node = document.createElementNS(svgNs, "rect");
-      node.setAttribute("x", String(shape.x));
-      node.setAttribute("y", String(shape.y));
-      node.setAttribute("width", String(shape.width));
-      node.setAttribute("height", String(shape.height));
-      node.setAttribute("rx", String(shape.rx));
-      node.classList.add(shape.className);
-      mark.append(node);
-    }
-
-    brand.append(mark, EXTENSION_NAME);
+    brand.append(createBrandMark("fd-brand-mark"), createBrandWordmark("fd-brand-wordmark"));
     return brand;
   }
 

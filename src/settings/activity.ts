@@ -7,7 +7,7 @@ const status = document.querySelector<HTMLParagraphElement>("#activityStatus")!;
 const clearButton = document.querySelector<HTMLButtonElement>("#clearActivity")!;
 const charts = document.querySelector<HTMLDivElement>("#activityCharts")!;
 const screenTime = document.querySelector<HTMLElement>("#screenTime")!;
-const period = document.querySelector<HTMLSelectElement>("#screenTimePeriod")!;
+const period = document.querySelector<HTMLDivElement>("#screenTimePeriod")!;
 const total = document.querySelector<HTMLParagraphElement>("#screenTimeTotal")!;
 const sites = document.querySelector<HTMLOListElement>("#screenTimeSites")!;
 let history: ActivityRow[] = [];
@@ -18,8 +18,10 @@ function siteDuration(ms: number): string {
 }
 
 function renderScreenTime(): void {
-  const ranked = screenTimeBySite(history, period.value, Date.now());
+  const selected = period.querySelector<HTMLInputElement>("input:checked")!;
+  const ranked = screenTimeBySite(history, selected.value, Date.now());
   const sum = ranked.reduce((ms, [, duration]) => ms + duration, 0);
+  total.classList.toggle("has-time", sum > 0);
   total.textContent = sum ? siteDuration(sum) : "No screen time recorded";
   const list = document.createDocumentFragment();
   for (const [domain, duration] of ranked) {
@@ -28,8 +30,13 @@ function renderScreenTime(): void {
     name.textContent = domain;
     const time = document.createElement("span");
     time.textContent = siteDuration(duration);
-    item.style.setProperty("--share", `${duration / sum * 100}%`);
-    item.append(name, time);
+    const meter = document.createElement("div");
+    meter.className = "meter";
+    meter.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("span");
+    fill.style.width = `${duration / sum * 100}%`;
+    meter.append(fill);
+    item.append(name, time, meter);
     list.append(item);
   }
   sites.replaceChildren(list);

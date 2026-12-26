@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Attention Guardrail",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Track screen time by website, block distractions, and read one post at a time on X.",
   "icons": {
     "16": "icons/icon-16.png",
