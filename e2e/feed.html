@@ -366,12 +366,18 @@
   if (query.has('grokPromotion')) {
     const label = query.has('spanish') ? 'Prueba en Grok Bot' : 'Try Grok Bot';
     document.querySelector('#post-101 [data-testid="tweetText"]').textContent = label;
-    const promotion = document.createElement('div');
+    if (query.has('grokList')) document.querySelector('#post-101 [data-testid="tweetText"]').innerHTML = `<ul><li data-index="0"><button><p>${label}</p></button></li></ul>`;
+    const promotion = document.createElement(query.has('grokList') ? 'li' : 'div');
     promotion.id = 'grok-promotion';
-    promotion.dataset.testid = 'cellInnerDiv';
+    if (query.has('grokList')) promotion.dataset.index = '3';
+    else promotion.dataset.testid = 'cellInnerDiv';
     promotion.style.cssText = 'position: absolute; width: 100%; transform: translateY(1276px)';
-    promotion.innerHTML = `<div><button><div>Ask Grok</div><p>${label}</p></button></div>`;
-    main.append(promotion);
+    promotion.innerHTML = `<div><button><div>Ask Grok</div><div><div><p>${label}</p></div></div></button></div>`;
+    if (query.has('grokList')) {
+      const list = document.createElement('ul');
+      list.append(promotion);
+      main.append(list);
+    } else main.append(promotion);
   }
   if (query.has('rebuilt')) {
     const sidebar = document.createElement('div');

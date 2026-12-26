@@ -4,7 +4,7 @@ const X_LEGACY_CARD_SELECTOR = "article[data-testid='tweet'], article[role='arti
 export const X_CARD_SELECTOR = `${X_FRAME_CARD_SELECTOR}, ${X_LEGACY_CARD_SELECTOR}`;
 export const X_QUOTE_SELECTOR = "[data-testid='quoteTweet'], [data-slot='embedded-tweet-frame']";
 export const X_FEED_MUTATION_ATTRIBUTES = ["aria-selected", "aria-pressed", "aria-current", "data-state", "data-pinned-timeline", "hidden", "role", "href", "data-href", "datetime", "data-testid", "aria-label"];
-const FEED_STRUCTURE_SELECTOR = `${X_CARD_SELECTOR}, [data-testid='cellInnerDiv'], [data-testid='placementTracking'], [data-testid='primaryColumn'], main, [role='tab']`;
+const FEED_STRUCTURE_SELECTOR = `${X_CARD_SELECTOR}, [data-testid='cellInnerDiv'], [data-testid='placementTracking'], main li[data-index], [data-testid='primaryColumn'], main, [role='tab']`;
 const POST_CONTENT_SELECTOR = "[data-testid='tweetText'], [data-testid='User-Name'], [data-testid='quoteTweet']";
 const AD_LABEL_PATTERN = /^(Ad|Promoted|Sponsored)$/i;
 
@@ -49,7 +49,7 @@ export function hasXFeedMutation(records: MutationRecord[]): boolean {
     (node.matches(FEED_STRUCTURE_SELECTOR) || Boolean(node.querySelector(FEED_STRUCTURE_SELECTOR)));
   return records.some((record) => {
     const target = record.target instanceof Element ? record.target : record.target.parentElement;
-    if (target?.closest(`${X_CARD_SELECTOR}, [role='tab']`)) {
+    if (target?.closest(`${X_CARD_SELECTOR}, [role='tab'], main li[data-index]`)) {
       return true;
     }
     return [...record.addedNodes, ...record.removedNodes].some(touchesStructure) ||

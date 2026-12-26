@@ -238,6 +238,8 @@ class ExtensionTest(unittest.TestCase):
             document.getElementById('feed').append(row);
         }""")
         expect(self.page.locator("#late-grok-promotion")).to_be_hidden()
+        if "grokList" in query:
+            expect(self.page.locator("#post-101 [data-testid=tweetText] button")).to_be_visible()
         check_next(self.page)
         assert_home_contract(self.page)
         self.assertEqual(self.audit(), [])
@@ -247,6 +249,20 @@ class ExtensionTest(unittest.TestCase):
 
     def test_rebuilt_grok_virtual_promotion_is_hidden_without_hiding_post_text(self):
         self.assert_grok_promotion_is_hidden("?frame&dark&grokPromotion")
+
+    def test_rebuilt_list_grok_promotion_and_delayed_content_are_hidden_without_hiding_posts(self):
+        self.assert_grok_promotion_is_hidden("?rebuilt&spanish&dark&grokPromotion&grokList")
+        self.page.evaluate("""() => {
+            const row = document.createElement('li');
+            row.id = 'hydrated-promotion';
+            row.dataset.index = '4';
+            document.querySelector('#grok-promotion').parentElement.append(row);
+        }""")
+        self.page.wait_for_timeout(100)
+        self.page.locator("#hydrated-promotion").evaluate("e => e.innerHTML = '<div><button><div><p>Prueba en Grok Bot</p></div></button></div>'")
+        expect(self.page.locator("#hydrated-promotion")).to_be_hidden()
+        expect(self.page.locator("[data-focusdeck-focused=true]")).to_be_visible()
+        self.assertEqual(self.audit(), [])
 
     def audit(self):
         return self.page.evaluate("JSON.parse(sessionStorage.getItem('audit') || '[]')")
