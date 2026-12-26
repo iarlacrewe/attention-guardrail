@@ -4,6 +4,8 @@
 
 ## Before merge
 
+Chrome displays the release label from `version_name` (for example, `v1.4` for base `1.4.0`). The numeric `version` identifies the exact build for updates.
+
 Branch CI runs typecheck, unit tests, release-promotion tests and the installed Chromium fixture suite. It stamps the Chrome version as `<base version>.<CI run number>` before testing, so routine builds increment automatically. The candidate artifact contains the ZIP, SHA-256 checksum and `candidate.json` with source commit, source tree, version and CI run. The three-part base version stays in the source manifests and package.json. Build numbers over 65535 stop packaging rather than producing an invalid Chrome version.
 
 From the clean PR checkout on the Mac, use the retained dedicated X profile:
