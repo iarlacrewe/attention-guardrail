@@ -153,7 +153,7 @@ export const X_HOME_STYLE = `
     --guardrail-media-left: max(12rem, calc((100vw - 69rem) / 2 + 12rem));
     --guardrail-media-top: 0px;
   }
-  html[${MEDIA_ATTR}] [${NAV_ATTR}] { background: var(--guardrail-native-surface, Canvas); border-radius: 1rem; }
+  html:is([${MEDIA_ATTR}], [${MODAL_ATTR}]) [${NAV_ATTR}] { background: var(--guardrail-native-surface, Canvas); border-radius: 1rem; }
   html[${MODAL_ATTR}] { --guardrail-modal-left: max(12rem, calc((100vw - 69rem) / 2 + 12rem)); }
   html[${MODAL_ATTR}] [data-slot='xds-modal-viewport'] {
     padding-inline: var(--guardrail-modal-left) 1rem !important;
