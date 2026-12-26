@@ -24,6 +24,25 @@
       </header>
 
       <main class="sections">
+        <section class="section" id="screenTime" aria-labelledby="screenTimeHeading" hidden>
+          <h2 id="screenTimeHeading">Screen time</h2>
+          <div class="group">
+            <div class="row screen-time-header">
+              <div>
+                <p id="screenTimeTotal" aria-live="polite"></p>
+                <p class="hint">Focused websites in Chrome. Pauses after a minute of inactivity.</p>
+              </div>
+              <select id="screenTimePeriod" aria-label="Screen time period">
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="week">Last 7 days</option>
+                <option value="all">All time</option>
+              </select>
+            </div>
+            <ol id="screenTimeSites" aria-label="Time by website"></ol>
+          </div>
+        </section>
+
         <section class="section" aria-labelledby="limitHeading">
           <h2 id="limitHeading">Daily limit</h2>
           <div class="group limit-group">
@@ -102,7 +121,7 @@
           <h2 id="activityHeading">Browsing activity</h2>
           <div class="group activity-group">
             <div class="row activity-intro">
-              <p class="hint">Totals across recorded days by local time. Time on X counts while your X tab is focused and Chrome is active.</p>
+              <p class="hint">Totals across recorded days by local time. Clear history removes all screen time and blocked visits.</p>
               <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
             </div>
             <div id="activityCharts" class="activity-charts" hidden></div>

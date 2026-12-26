@@ -16,7 +16,9 @@ The default cap is 20 posts a day across sessions. It resets at midnight. Choose
 
 Open settings from the extension’s toolbar icon. Under **Blocked websites**, enter a domain such as `reddit.com`. Grant site access if Chrome asks. The block covers the domain and its subdomains. The block screen links back to settings, where you can remove a site.
 
-**Browsing activity** charts blocked visits and active time on X across recorded days in local 15-minute intervals. Earlier hourly totals appear below the charts. Time counts in the focused X tab and pauses when Chrome reports inactivity. Use **Clear history** to reset the totals. The browser keeps the activity data on your device. See the [privacy policy](docs/privacy-policy.md).
+**Screen time** ranks websites by time in Chrome’s focused tab. Choose today, yesterday, the last seven calendar days, or all recorded time. Tracking starts when the extension runs. Chrome pauses the timer after 60 seconds without input, on screen lock, or when Chrome loses focus. Incognito tabs and browser pages are excluded.
+
+The report groups `www.example.com` with `example.com` and lists `docs.example.com` separately. X and Twitter share the `x.com` total. **Browsing activity** shows the time of day for blocked visits and X usage, including older hourly records. **Clear history** resets both reports. All data stays on your device. See the [privacy policy](docs/privacy-policy.md).
 
 ## Install on Chrome
 

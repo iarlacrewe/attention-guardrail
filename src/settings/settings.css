@@ -525,6 +525,64 @@ label.row {
   display: none;
 }
 
+#screenTimeTotal {
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.screen-time-header .hint {
+  margin-top: 2px;
+}
+
+#screenTimePeriod {
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+#screenTimeSites {
+  margin: 0;
+  padding: 0 20px;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+
+#screenTimeSites li {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 12px 0 16px;
+  border-top: 1px solid var(--line);
+  background: linear-gradient(to right, var(--accent) var(--share), var(--surface-sunken) var(--share))
+    left bottom 8px / 100% 4px no-repeat;
+}
+
+#screenTimeSites li:last-child {
+  margin-bottom: 12px;
+}
+
+#screenTimeSites span:first-child {
+  overflow-wrap: anywhere;
+}
+
+#screenTimeSites span:last-child {
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .screen-time-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 .activity-intro {
   border-bottom: 1px solid var(--line);
 }

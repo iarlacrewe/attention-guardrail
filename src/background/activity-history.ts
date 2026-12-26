@@ -1,4 +1,7 @@
-import { activityStart, isXPage, localWeekStart, recordBlockedAttempt, recordXTime, type ActivityRow, type ActivityRows, type XUsage } from "@/shared/activity";
+import {
+  activityStart, isXPage, localWeekStart, recordBlockedAttempt, recordSiteTime, screenTimeDomain,
+  type ActivityRow, type ActivityRows, type XUsage
+} from "@/shared/activity";
 import { browserApi } from "@/shared/browser-polyfill";
 import { BLOCKED_PAGE_PATH, normalizeDomain } from "@/shared/domains";
 import { listBlockedSites } from "./block-list";
@@ -14,6 +17,7 @@ interface ActivityHistory {
   session?: string;
   activeSince?: number;
   activeTabId?: number;
+  activeDomain?: string;
   visits?: Record<number, number>;
   blockedDocuments?: Record<number, string>;
 }
@@ -50,45 +54,53 @@ function getSession(): Promise<string> {
 async function readHistory(): Promise<ActivityHistory> {
   const [id, stored] = await Promise.all([getSession(), browserApi.storage.local.get(HISTORY_KEY)]);
   const data = stored[HISTORY_KEY] as ActivityHistory | undefined;
-  return data?.session === id ? data : { session: id, rows: data?.rows ?? {} };
+  if (data?.session !== id) return { session: id, rows: data?.rows ?? {} };
+  // Before website tracking, every open segment belonged to X.
+  if (data.activeSince !== undefined) data.activeDomain ??= "x.com";
+  return data;
 }
 
 async function saveHistory(data: ActivityHistory): Promise<void> {
   await browserApi.storage.local.set({ [HISTORY_KEY]: data });
 }
 
-async function activeXTab(): Promise<number | undefined> {
+async function activeSite(): Promise<{ id: number; domain: string } | undefined> {
   const [window, idle] = await Promise.all([
-    browserApi.windows.getLastFocused().catch(() => null),
+    browserApi.windows.getLastFocused({ populate: true }),
     browserApi.idle.queryState(IDLE_SECONDS)
   ]);
-  if (!window?.focused || window.incognito || typeof window.id !== "number" || idle !== "active") return undefined;
-  const [tab] = await browserApi.tabs.query({ windowId: window.id, active: true });
-  return tab && !tab.incognito && isXPage(tab.pendingUrl ?? tab.url) ? tab.id : undefined;
+  if (!window.focused || window.incognito || idle !== "active") return undefined;
+  const tab = window.tabs?.find((candidate) => candidate.active);
+  if (!tab || tab.incognito || typeof tab.id !== "number") return undefined;
+  const domain = screenTimeDomain(tab.url);
+  return domain ? { id: tab.id, domain } : undefined;
 }
 
 function closeTimeSegment(state: ActivityHistory, at: number): void {
-  const since = state.activeSince;
+  const { activeSince: since, activeDomain: domain } = state;
   // An old checkpoint may span suspend or OS clock changes.
-  if (since !== undefined && at > since && at - since <= MAX_CHECKPOINT_GAP_MS) {
-    recordXTime(state.rows, since, at);
-    if (state.activeTabId !== undefined) {
-      const visits = state.visits ??= {};
-      visits[state.activeTabId] = (visits[state.activeTabId] ?? 0) + at - since;
-    }
+  if (!domain || since === undefined || at <= since || at - since > MAX_CHECKPOINT_GAP_MS) return;
+  recordSiteTime(state.rows, domain, since, at);
+  if (domain === "x.com" && state.activeTabId !== undefined) {
+    const visits = state.visits ??= {};
+    visits[state.activeTabId] = (visits[state.activeTabId] ?? 0) + at - since;
   }
 }
 
 function refresh(allowActive = true, endedTabId?: number, removed = false): void {
   const at = Date.now();
+  // Capture the focused tab before queued storage writes can delay a rapid switch.
+  const snapshot = allowActive ? activeSite().catch(() => undefined) : undefined;
   void serialize(async () => {
-    const [state, tab] = await Promise.all([readHistory(), allowActive ? activeXTab() : undefined]);
-    const activeTabId = tab === endedTabId ? undefined : tab;
-    const nextSince = activeTabId === undefined ? undefined : at;
-    if (state.activeSince === nextSince && state.activeTabId === activeTabId && endedTabId === undefined) return;
+    const [state, site] = await Promise.all([readHistory(), snapshot]);
+    const next = removed && site?.id === endedTabId ? undefined : site;
+    const nextSince = next ? at : undefined;
+    if (state.activeSince === nextSince && state.activeTabId === next?.id &&
+        state.activeDomain === next?.domain && endedTabId === undefined) return;
     closeTimeSegment(state, at);
     state.activeSince = nextSince;
-    state.activeTabId = activeTabId;
+    state.activeTabId = next?.id;
+    state.activeDomain = next?.domain;
     if (endedTabId !== undefined) {
       if (state.visits) delete state.visits[endedTabId];
       if (removed && state.blockedDocuments) delete state.blockedDocuments[endedTabId];
@@ -110,9 +122,19 @@ export function installActivityTracking(): void {
   browserApi.windows.onFocusChanged.addListener((id) => refresh(id !== browserApi.windows.WINDOW_ID_NONE));
   browserApi.tabs.onActivated.addListener(() => refresh());
   browserApi.tabs.onRemoved.addListener((id) => refresh(true, id, true));
+  browserApi.tabs.onReplaced?.addListener((_, id) => refresh(true, id, true));
   browserApi.tabs.onUpdated.addListener((id, change, tab) => {
-    if (change.url && !isXPage(change.url)) refresh(true, id);
-    else if (tab.active && (change.url || change.status === "loading")) refresh();
+    if (!change.url) return;
+    const leftX = !isXPage(change.url);
+    if (tab.active) refresh(true, leftX ? id : undefined);
+    else if (leftX) {
+      void serialize(async () => {
+        const state = await readHistory();
+        if (!state.visits?.[id]) return;
+        delete state.visits[id];
+        await saveHistory(state);
+      }).catch(() => undefined);
+    }
   });
   browserApi.alarms.onAlarm.addListener(({ name }) => {
     if (name === CHECKPOINT_ALARM) refresh();
@@ -161,8 +183,12 @@ export function readXUsage(tabId: number): Promise<XUsage> {
     closeTimeSegment(state, at);
     const monday = localWeekStart(at);
     const weekMs = Object.values(state.rows).reduce((total, row) =>
-      total + (isXPage(`https://${row.domain}`) && activityStart(row) >= monday && activityStart(row) <= at ? row.activeMs : 0), 0);
-    return { visitMs: state.visits?.[tabId] ?? 0, weekMs, counting: state.activeTabId === tabId };
+      total + (row.domain === "x.com" && activityStart(row) >= monday && activityStart(row) <= at ? row.activeMs : 0), 0);
+    return {
+      visitMs: state.visits?.[tabId] ?? 0,
+      weekMs,
+      counting: state.activeTabId === tabId && state.activeDomain === "x.com"
+    };
   });
 }
 

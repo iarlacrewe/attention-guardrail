@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
 from urllib.parse import urlparse
@@ -40,6 +41,21 @@ class ExtensionTest(unittest.TestCase):
 
         profile = TemporaryDirectory(prefix="attention-guardrail-e2e-")
         self.addCleanup(profile.cleanup)
+        extension = EXTENSION
+        if self._testMethodName == "test_screen_time_follows_focused_sites_and_skips_background_navigation":
+            # Headless Chrome reports the host machine's idle state, independent of Playwright input.
+            fixture = TemporaryDirectory(prefix="attention-guardrail-active-")
+            self.addCleanup(fixture.cleanup)
+            extension = Path(fixture.name) / "extension"
+            copytree(EXTENSION, extension)
+            (extension / "active.js").write_text("""
+              chrome.idle.queryState = async (_, callback) => {
+                callback?.("active");
+                return "active";
+              };
+            """)
+            background = extension / "background.js"
+            background.write_text('import "./active.js";\n' + background.read_text())
         self.context = self.playwright.chromium.launch_persistent_context(
             profile.name,
             channel="chromium",
@@ -47,7 +63,7 @@ class ExtensionTest(unittest.TestCase):
             headless=True,
             viewport={"width": 1280, "height": 800},
             ignore_default_args=["--disable-extensions"],
-            args=[f"--disable-extensions-except={EXTENSION}", f"--load-extension={EXTENSION}"],
+            args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}"],
         )
         self.addCleanup(self.context.close)
         # Intercept network traffic without blocking the extension's own assets.
@@ -195,6 +211,39 @@ class ExtensionTest(unittest.TestCase):
         expect(post.locator(".native-engagement")).to_be_hidden()
         expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
 
+    @unittest.skipIf(FIREFOX_FIXTURE, "Screen time uses Chrome focus and idle events")
+    def test_screen_time_follows_focused_sites_and_skips_background_navigation(self):
+        self.context.route("https://*.example.org/**", lambda route: route.fulfill(
+            body="<title>Screen time</title>", content_type="text/html"))
+        self.page.goto("https://www.example.org/private?secret=hidden")
+        self.page.bring_to_front()
+        self.page.wait_for_timeout(1100)
+        other = self.context.new_page()
+        other.goto("https://docs.example.org/")
+        other.bring_to_front()
+        self.page.goto("https://background.example.org/")
+        other.wait_for_timeout(1100)
+        other.goto(f"{self.extension_url}/settings/settings.html")
+
+        sites = other.locator("#screenTimeSites li")
+        expect(sites).to_have_count(2)
+        expect(sites.filter(has_text="docs.example.org")).to_be_visible()
+        expect(sites.filter(has_text="example.org").filter(has_not_text="docs.")).to_be_visible()
+        expect(other.locator("#screenTimeTotal")).not_to_have_text("No screen time recorded")
+        history = self.worker.evaluate("""async () =>
+          (await chrome.storage.local.get("guardrail:activity"))["guardrail:activity"]
+        """)
+        self.assertNotIn("secret", str(history))
+        self.assertNotIn("private", str(history))
+        self.assertNotIn("background.example.org", str(history))
+        for domain in ["example.org", "docs.example.org"]:
+            elapsed = sum(row["activeMs"] for row in history["rows"].values() if row["domain"] == domain)
+            self.assertGreaterEqual(elapsed, 900)
+        other.locator("#screenTimePeriod").select_option("yesterday")
+        expect(other.locator("#screenTimeTotal")).to_have_text("No screen time recorded")
+        other.locator("#screenTimePeriod").select_option("all")
+        expect(sites).to_have_count(2)
+
     def test_settings_graphs_show_quarter_hours_on_hover_and_keep_older_totals(self):
         settings_url = f"{self.extension_url}/settings/settings.html"
         self.page.goto(settings_url)
@@ -214,6 +263,10 @@ class ExtensionTest(unittest.TestCase):
               start: Date.UTC(2026, 9, 25, 0, 15), timezoneOffset: -60,
               domain: "x.com", blockedAttempts: 0, activeMs: 120000
             },
+            docs: {
+              start: Date.UTC(2026, 9, 25, 0, 15), timezoneOffset: -60,
+              domain: "docs.example.org", blockedAttempts: 0, activeMs: 3700000
+            },
             blocked: {
               start: Date.UTC(2026, 9, 25, 17, 45), timezoneOffset: 0,
               domain: "example.com", blockedAttempts: 4, activeMs: 0
@@ -225,6 +278,9 @@ class ExtensionTest(unittest.TestCase):
         self.page.reload()
 
         expect(charts).to_be_visible()
+        self.page.locator("#screenTimePeriod").select_option("all")
+        expect(self.page.locator("#screenTimeTotal")).to_have_text("1h 4m 40s")
+        expect(self.page.locator("#screenTimeSites li")).to_have_text(["docs.example.org1h 1m 40s", "x.com3m 0s"])
         active = charts.get_by_role("group", name="Active time on X in 15-minute intervals")
         blocked = charts.get_by_role("group", name="Blocked visits in 15-minute intervals")
         expect(active.get_by_role("button")).to_have_count(96)
@@ -243,6 +299,7 @@ class ExtensionTest(unittest.TestCase):
         self.page.get_by_role("button", name="Clear history").click()
         expect(charts).to_be_hidden()
         expect(self.page.locator("#activityStatus")).to_have_text("Activity history cleared.")
+        expect(self.page.locator("#screenTimeSites li")).to_have_count(0)
 
     def test_profile_keeps_navigation_and_usage_and_allows_normal_scrolling(self):
         self.settings(sharedDailyLimit=2)

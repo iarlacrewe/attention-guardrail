@@ -10,11 +10,11 @@ FocusDeck: Intentional Feed
 
 ## Short Description (≤132 characters)
 
-See your X feed one post at a time. Pick how many posts to read, and the feed locks when you're done. Optional daily limit.
+Track screen time by website in Chrome, block distractions, and read X one post at a time with an optional daily limit.
 
 ## Detailed Description
 
-FocusDeck turns your X feed into a deliberate, one-post-at-a-time read. No infinite scroll.
+In Chrome, see how much time you spend on each website today, yesterday, over the last seven days, or across all recorded days. The report stays on your device. You can also block websites and read your X feed one post at a time.
 
 **How it works**
 
@@ -61,7 +61,7 @@ focus, productivity, digital wellbeing, screen time, feed control, intentional b
 
 > Required by Chrome Web Store. This justifies the extension's access patterns.
 
-FocusDeck has a single purpose: to gate X / Twitter feed access behind explicit focus sessions so users view posts intentionally rather than through infinite scrolling.
+Help people manage browsing distractions by measuring time spent on websites, blocking selected domains, and setting limits on X.
 
 The extension does not use a browser-action popup because clicking the toolbar icon opens the full Settings page — the same experience Chrome provides via the context-menu "Options" entry. This avoids duplicating UI and gives users a richer settings surface (theme control, daily limit configuration, session data management) that would not fit in a small popup frame.
 
@@ -70,16 +70,18 @@ The extension does not use a browser-action popup because clicking the toolbar i
 ## Permission Justifications
 
 ### `storage`
-Stores session configuration, theme preference, daily limits and usage counters, and session snapshots locally. No data leaves the browser.
+Stores settings, daily counts, session snapshots, website time totals, and blocked visits locally. No data leaves the browser.
 
 ### `tabs`
-Used for four purposes only:
+Used to manage tabs and measure time spent on websites.
 1. When the user clicks the toolbar icon, FocusDeck queries open tabs to check if the Settings page is already open (to re-focus it rather than opening a duplicate).
 2. The "Close tab" action in the daily-limit modal removes the current tab via `tabs.remove`.
 3. The `Open` action opens the focused post in an inactive background tab via `tabs.create` (same window when available).
 4. To resume an unfinished session only after its original tab has closed, FocusDeck checks which tab IDs are still open via `tabs.query`. Only numeric tab IDs are compared.
+5. In Chrome, the extension reads the focused tab’s URL to record time by hostname and check for blocked sites. The activity report stores no full URLs.
 
-No browsing history, tab URLs, or other tab metadata is collected or stored.
+### `idle` and `alarms`
+Chrome reports when the user is inactive or the computer is locked. The extension pauses screen time then and uses a minute alarm to save ongoing totals.
 
 ### Host permissions (`*://*.x.com/*`, `*://*.twitter.com/*`)
 Content scripts run only on X / Twitter pages to apply the focus layer, manage session state, and support user-initiated feed actions (Open, Save, Hide) using native page context.
@@ -102,7 +104,7 @@ Content scripts run only on X / Twitter pages to apply the focus layer, manage s
 | Does the extension collect user activity? | No* |
 | Does the extension collect website content? | No |
 
-\* FocusDeck counts posts viewed locally to enforce session and daily limits. These counters never leave the browser.
+\* Website screen time, blocked visits, and post counts stay in local browser storage.
 
 ### Firefox Data Collection Permissions
 `data_collection_permissions.required: ["none"]`
