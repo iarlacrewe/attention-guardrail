@@ -81,7 +81,7 @@ Used to manage tabs and measure time spent on websites.
 5. In Chrome, the extension reads the focused tab’s URL to record time by hostname and check for blocked sites. The activity report stores no full URLs.
 
 ### `idle` and `alarms`
-Chrome reports when the user is inactive or the computer is locked. The extension pauses screen time then and uses a minute alarm to save ongoing totals.
+After five minutes without input, the extension counts time only when Chrome reports unmuted audio in the focused tab. It pauses on screen lock and saves totals every minute.
 
 ### Host permissions (`*://*.x.com/*`, `*://*.twitter.com/*`)
 Content scripts run only on X / Twitter pages to apply the focus layer, manage session state, and support user-initiated feed actions (Open, Save, Hide) using native page context.

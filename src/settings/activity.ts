@@ -1,5 +1,6 @@
 import { activityByTimeOfDay, formatDuration, screenTimeBySite, type ActivityRow } from "@/shared/activity";
 import { browserApi } from "@/shared/browser-polyfill";
+import { STORAGE_KEYS } from "@/shared/constants";
 import type { RuntimeResponse } from "@/types/messages";
 
 const status = document.querySelector<HTMLParagraphElement>("#activityStatus")!;
@@ -157,6 +158,9 @@ clearButton.addEventListener("click", () => {
 if (browserApi.idle && browserApi.alarms) {
   const refresh = () => void loadActivity().catch(report);
   refresh();
+  browserApi.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[STORAGE_KEYS.activity] && !document.hidden) refresh();
+  });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
   });

@@ -3,13 +3,13 @@ import {
   type ActivityRow, type ActivityRows, type XUsage
 } from "@/shared/activity";
 import { browserApi } from "@/shared/browser-polyfill";
+import { STORAGE_KEYS } from "@/shared/constants";
 import { BLOCKED_PAGE_PATH, normalizeDomain } from "@/shared/domains";
 import { listBlockedSites } from "./block-list";
 
-const HISTORY_KEY = "guardrail:activity";
 const SESSION_KEY = "guardrail:activity-session";
 const CHECKPOINT_ALARM = "guardrail:activity-checkpoint";
-const IDLE_SECONDS = 60;
+const IDLE_SECONDS = 5 * 60;
 const MAX_CHECKPOINT_GAP_MS = 120_000;
 
 interface ActivityHistory {
@@ -52,8 +52,8 @@ function getSession(): Promise<string> {
 }
 
 async function readHistory(): Promise<ActivityHistory> {
-  const [id, stored] = await Promise.all([getSession(), browserApi.storage.local.get(HISTORY_KEY)]);
-  const data = stored[HISTORY_KEY] as ActivityHistory | undefined;
+  const [id, stored] = await Promise.all([getSession(), browserApi.storage.local.get(STORAGE_KEYS.activity)]);
+  const data = stored[STORAGE_KEYS.activity] as ActivityHistory | undefined;
   if (data?.session !== id) return { session: id, rows: data?.rows ?? {} };
   // Before website tracking, every open segment belonged to X.
   if (data.activeSince !== undefined) data.activeDomain ??= "x.com";
@@ -61,7 +61,7 @@ async function readHistory(): Promise<ActivityHistory> {
 }
 
 async function saveHistory(data: ActivityHistory): Promise<void> {
-  await browserApi.storage.local.set({ [HISTORY_KEY]: data });
+  await browserApi.storage.local.set({ [STORAGE_KEYS.activity]: data });
 }
 
 async function activeSite(): Promise<{ id: number; domain: string } | undefined> {
@@ -69,9 +69,10 @@ async function activeSite(): Promise<{ id: number; domain: string } | undefined>
     browserApi.windows.getLastFocused({ populate: true }),
     browserApi.idle.queryState(IDLE_SECONDS)
   ]);
-  if (!window.focused || window.incognito || idle !== "active") return undefined;
+  if (!window.focused || window.incognito || idle === "locked") return undefined;
   const tab = window.tabs?.find((candidate) => candidate.active);
   if (!tab || tab.incognito || typeof tab.id !== "number") return undefined;
+  if (idle === "idle" && (!tab.audible || tab.mutedInfo?.muted)) return undefined;
   const domain = screenTimeDomain(tab.url);
   return domain ? { id: tab.id, domain } : undefined;
 }
@@ -118,13 +119,16 @@ export function installActivityTracking(): void {
   };
 
   browserApi.idle.setDetectionInterval(IDLE_SECONDS);
-  browserApi.idle.onStateChanged.addListener((state) => refresh(state === "active"));
+  browserApi.idle.onStateChanged.addListener((state) => refresh(state !== "locked"));
   browserApi.windows.onFocusChanged.addListener((id) => refresh(id !== browserApi.windows.WINDOW_ID_NONE));
   browserApi.tabs.onActivated.addListener(() => refresh());
   browserApi.tabs.onRemoved.addListener((id) => refresh(true, id, true));
   browserApi.tabs.onReplaced?.addListener((_, id) => refresh(true, id, true));
   browserApi.tabs.onUpdated.addListener((id, change, tab) => {
-    if (!change.url) return;
+    if (!change.url) {
+      if (tab.active && (change.audible !== undefined || change.mutedInfo)) refresh();
+      return;
+    }
     const leftX = !isXPage(change.url);
     if (tab.active) refresh(true, leftX ? id : undefined);
     else if (leftX) {

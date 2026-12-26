@@ -4,7 +4,7 @@ Attention Guardrail keeps its settings and activity records in your browser prof
 
 - **Feed settings and sessions.** The extension stores session and daily limits, usage counts, and the post identifiers needed to resume a session.
 - **Blocked websites.** The extension stores the domains you choose. It requests Chrome site access for a domain when you add it.
-- **Activity history.** Chrome records time on HTTP and HTTPS websites in the active tab of the focused window. It pauses after 60 seconds without input or when the screen locks. Incognito and background tabs are excluded. The extension stores the hostname, time interval, time zone offset, and active duration in 15-minute totals. It also stores counts of blocked visits and a per-tab timer for the current X visit. Use **Clear history** in settings to delete these records.
+- **Activity history.** Chrome records time on HTTP and HTTPS websites in the active tab of the focused window. After five minutes without input, the extension counts only a focused tab playing unmuted audio. It reads Chrome’s sound and mute indicators without capturing audio. Screen lock pauses tracking. Incognito and background tabs are excluded. The extension stores the hostname, time interval, time zone offset, and active duration in 15-minute totals. It also stores counts of blocked visits and a per-tab timer for the current X visit. Use **Clear history** in settings to delete these records.
 
 The extension reads tab URLs to identify websites, resume feed sessions, and enforce blocks. Activity history excludes full URLs, paths, search terms, page titles, and page content. The extension keeps activity on your device without cloud sync or analytics.
 

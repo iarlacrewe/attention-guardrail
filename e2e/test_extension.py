@@ -42,28 +42,34 @@ class ExtensionTest(unittest.TestCase):
         profile = TemporaryDirectory(prefix="attention-guardrail-e2e-")
         self.addCleanup(profile.cleanup)
         extension = EXTENSION
-        if self._testMethodName == "test_screen_time_follows_focused_sites_and_skips_background_navigation":
+        ignore_args = ["--disable-extensions"]
+        extra_args = []
+        if self._testMethodName.startswith("test_screen_time_"):
+            # Route audio to a virtual output so Chrome still reports which tab is audible.
+            ignore_args.append("--mute-audio")
+            extra_args.append("--disable-audio-output")
             # Headless Chrome reports the host machine's idle state, independent of Playwright input.
-            fixture = TemporaryDirectory(prefix="attention-guardrail-active-")
+            fixture = TemporaryDirectory(prefix="attention-guardrail-idle-")
             self.addCleanup(fixture.cleanup)
             extension = Path(fixture.name) / "extension"
             copytree(EXTENSION, extension)
-            (extension / "active.js").write_text("""
+            (extension / "idle.js").write_text("""
+              globalThis.testIdleState = "active";
               chrome.idle.queryState = async (_, callback) => {
-                callback?.("active");
-                return "active";
+                callback?.(globalThis.testIdleState);
+                return globalThis.testIdleState;
               };
             """)
             background = extension / "background.js"
-            background.write_text('import "./active.js";\n' + background.read_text())
+            background.write_text('import "./idle.js";\n' + background.read_text())
         self.context = self.playwright.chromium.launch_persistent_context(
             profile.name,
             channel="chromium",
             executable_path=os.environ.get("CHROME_EXECUTABLE") or None,
             headless=True,
             viewport={"width": 1280, "height": 800},
-            ignore_default_args=["--disable-extensions"],
-            args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}"],
+            ignore_default_args=ignore_args,
+            args=[*extra_args, f"--disable-extensions-except={extension}", f"--load-extension={extension}"],
         )
         self.addCleanup(self.context.close)
         # Intercept network traffic without blocking the extension's own assets.
@@ -243,6 +249,47 @@ class ExtensionTest(unittest.TestCase):
         expect(other.locator("#screenTimeTotal")).to_have_text("No screen time recorded")
         other.locator("#screenTimePeriod").select_option("all")
         expect(sites).to_have_count(2)
+
+    @unittest.skipIf(FIREFOX_FIXTURE, "Screen time uses Chrome focus and idle events")
+    def test_screen_time_while_idle_follows_real_tab_audio_and_mute_events(self):
+        self.worker.evaluate("() => { globalThis.testIdleState = 'idle' }")
+        self.context.route("https://media.example.org/**", lambda route: route.fulfill(content_type="text/html", body="""
+          <button>Play</button>
+          <script>
+            document.querySelector("button").onclick = () => {
+              const audio = new AudioContext();
+              window.tone = audio.createOscillator();
+              tone.connect(audio.destination);
+              tone.start();
+            };
+          </script>
+        """))
+        settings = self.context.new_page()
+        settings.goto(f"{self.extension_url}/settings/settings.html")
+        self.page.bring_to_front()
+        self.page.goto("https://media.example.org/")
+        tab_id = self.worker.evaluate("async () => (await chrome.tabs.query({active:true, lastFocusedWindow:true}))[0].id")
+
+        def wait_for_timer(counting):
+            settings.wait_for_function("""async ([id, counting]) => {
+              const state = (await chrome.storage.local.get("guardrail:activity"))["guardrail:activity"];
+              return (state?.activeTabId === id) === counting;
+            }""", arg=[tab_id, counting], polling=100, timeout=6500)
+
+        self.page.get_by_role("button", name="Play").click()
+        wait_for_timer(True)
+        self.page.wait_for_timeout(1100)
+        self.worker.evaluate("id => chrome.tabs.update(id, {muted:true})", tab_id)
+        wait_for_timer(False)
+        self.worker.evaluate("id => chrome.tabs.update(id, {muted:false})", tab_id)
+        wait_for_timer(True)
+        settings.bring_to_front()
+        wait_for_timer(False)
+        expect(settings.locator("#screenTimeSites li")).to_contain_text("media.example.org")
+        self.page.bring_to_front()
+        wait_for_timer(True)
+        self.page.evaluate("tone.stop()")
+        wait_for_timer(False)
 
     def test_settings_graphs_show_quarter_hours_on_hover_and_keep_older_totals(self):
         settings_url = f"{self.extension_url}/settings/settings.html"

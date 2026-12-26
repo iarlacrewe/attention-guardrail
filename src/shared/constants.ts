@@ -1,6 +1,7 @@
 import type { DailyLimitsConfig, SessionConfig } from "@/types/session";
 
 export const STORAGE_KEYS = {
+  activity: "guardrail:activity",
   sessionConfig: "focusdeck:session-config",
   sessionSnapshot: "focusdeck:session-snapshot",
   sessionLeases: "focusdeck:session-leases",
