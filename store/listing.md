@@ -21,6 +21,7 @@ In Chrome, see how much time you spend on each website today, yesterday, over th
 • Choose a session size when opening For You or Following on X Home.
 • Read one post at a time. Repost, Bookmark, Like and Dislike use X’s native controls. Next skips without sending feedback.
 • Set an optional daily post limit across sessions. It resets at local midnight.
+• In Chrome, export screen time, blocked visits and a 90-day website timeline as JSON.
 • Settings and activity records stay in your browser profile.
 
 **Settings**
@@ -69,7 +70,7 @@ Used to manage tabs and measure time spent on websites.
 2. The "Close tab" action in the daily-limit modal removes the current tab via `tabs.remove`.
 3. The `Open` action opens the focused post in an inactive background tab via `tabs.create` (same window when available).
 4. To resume an unfinished session only after its original tab has closed, Attention Guardrail checks which tab IDs are still open via `tabs.query`. Only numeric tab IDs are compared.
-5. In Chrome, the extension reads the focused tab’s URL to record time by hostname and check for blocked sites. The activity report stores no full URLs.
+5. In Chrome, the extension reads the focused tab’s URL to record time by hostname and check for blocked sites. The local timeline stores hostnames and visit times for 90 days. Activity records exclude full URLs.
 
 ### `idle` and `alarms`
 After five minutes without input, the extension counts time only when Chrome reports unmuted audio in the focused tab. It pauses on screen lock and saves totals every minute.

@@ -1,5 +1,6 @@
+import { timelineStore, type TimelineDay } from "./timeline-store";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearActivityHistory, installActivityTracking, readActivityHistory, readXUsage, recordBlockedPage } from "./activity-history";
+import { clearActivityHistory, exportActivity, installActivityTracking, readActivityHistory, readXUsage, recordBlockedPage } from "./activity-history";
 import { activityByTimeOfDay, isXPage, recordSiteTime, screenTimeBySite, screenTimeDomain, type ActivityRows } from "@/shared/activity";
 
 type TabChange = { url?: string; audible?: boolean; mutedInfo?: { muted: boolean } };
@@ -55,6 +56,21 @@ const browser = vi.hoisted(() => {
   };
 });
 
+vi.mock("./timeline-store", () => {
+  const days = new Map<number, TimelineDay>();
+  return {
+    timelineStore: {
+      get: async (day: number) => structuredClone(days.get(day) ?? { day, domains: [], spans: [] }),
+      put: async (data: TimelineDay) => days.set(data.day, structuredClone(data)),
+      all: async () => structuredClone([...days.values()]),
+      clear: async () => days.clear(),
+      expireBefore: async (cutoff: number) => {
+        for (const day of days.keys()) if (day < cutoff) days.delete(day);
+      }
+    }
+  };
+});
+
 vi.mock("@/shared/browser-polyfill", () => ({ browserApi: browser }));
 vi.mock("./block-list", () => ({
   listBlockedSites: async () => [{ domain: "reddit.com", hasAccess: true }]
@@ -67,6 +83,7 @@ describe("local browser activity", () => {
     vi.spyOn(Date, "now").mockReturnValue(new Date(2026, 0, 1, 12, 0).getTime());
     Object.assign(browser.configuration, browser.defaults);
     await browser.storage.local.set({ "guardrail:activity": undefined });
+    await timelineStore.clear();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -175,6 +192,7 @@ describe("local browser activity", () => {
     browser.windows.onFocusChanged.emit(2);
     vi.mocked(Date.now).mockReturnValue(start + 45000);
     expect(await readXUsage(1)).toEqual({ visitMs: 10000, weekMs: 10000, counting: false });
+    expect((await exportActivity()).timeline).toMatchObject([{ domain: "x.com", activeMs: 10000 }]);
   });
 
   it("stops audible playback time when Chrome omits the first focus loss", async () => {
@@ -244,6 +262,58 @@ describe("local browser activity", () => {
     expect(await readXUsage(2)).toEqual({ visitMs: 0, weekMs: 0, counting: false });
   });
 
+  it("exports ordered visits without splitting checkpoints or adding time on repeated reads", async () => {
+    const start = Date.now();
+    const at = (seconds: number) => vi.mocked(Date.now).mockReturnValue(start + seconds * 1000);
+    installActivityTracking();
+    at(60);
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    at(70);
+    browser.configuration.url = "https://www.example.org/private?query=hidden";
+    browser.tabs.onActivated.emit(undefined);
+    at(75);
+    browser.configuration.url = "https://x.com/home";
+    browser.tabs.onActivated.emit(undefined);
+    at(80);
+    browser.windows.onFocusChanged.emit(-1);
+    at(90);
+    browser.windows.onFocusChanged.emit(1);
+    at(93);
+    const first = await exportActivity();
+    expect(first.timeline.map(({ domain, activeMs }) => [domain, activeMs])).toEqual([
+      ["x.com", 70_000], ["example.org", 5000], ["x.com", 5000], ["x.com", 3000]
+    ]);
+    expect(first.timeline[1]).toMatchObject({
+      start: new Date(start + 70_000).toISOString(), end: new Date(start + 75_000).toISOString()
+    });
+    expect(JSON.stringify(first)).not.toMatch(/hidden|private|activeTabId|session/);
+    expect(await exportActivity()).toEqual(first);
+    at(95);
+    browser.windows.onFocusChanged.emit(-1);
+    expect((await exportActivity()).timeline[3].activeMs).toBe(5000);
+    await clearActivityHistory();
+    expect(await exportActivity()).toMatchObject({ activity: [], timeline: [] });
+  });
+
+  it("joins continuous visits across midnight and expires only the oldest day of detail", async () => {
+    const start = new Date(2026, 0, 1, 23, 59, 50).getTime();
+    vi.mocked(Date.now).mockReturnValue(start);
+    installActivityTracking();
+    vi.mocked(Date.now).mockReturnValue(start + 20_000);
+    browser.windows.onFocusChanged.emit(-1);
+    const before = await exportActivity();
+    expect(before.timeline).toMatchObject([{ activeMs: 20_000 }]);
+    expect(before.activity).toHaveLength(2);
+    vi.mocked(Date.now).mockReturnValue(new Date(2026, 0, 91, 12).getTime());
+    browser.configuration.focused = false;
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    await readActivityHistory();
+    expect(await timelineStore.all()).toHaveLength(1);
+    const after = await exportActivity();
+    expect(after.timeline).toMatchObject([{ activeMs: 10_000, start: new Date(start + 10_000).toISOString() }]);
+    expect(after.activity).toEqual(before.activity);
+  });
+
   it("counts a checkpoint once and restarts the live segment when clearing history", async () => {
     const start = Date.now();
     browser.configuration.url = "https://example.com/";
@@ -260,6 +330,21 @@ describe("local browser activity", () => {
     vi.mocked(Date.now).mockReturnValue(start + 300_000);
     browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
     expect(await readActivityHistory()).toMatchObject([{ domain: "example.com", activeMs: 5000 }]);
+    expect((await exportActivity()).timeline).toMatchObject([{ activeMs: 5000 }]);
+  });
+
+  it("continues tracking totals after a timeline write fails and surfaces failed exports", async () => {
+    const start = Date.now();
+    installActivityTracking();
+    vi.spyOn(timelineStore, "put").mockRejectedValueOnce(new Error("disk full"));
+    vi.mocked(Date.now).mockReturnValue(start + 3000);
+    browser.alarms.onAlarm.emit({ name: "guardrail:activity-checkpoint" });
+    vi.mocked(Date.now).mockReturnValue(start + 6000);
+    browser.windows.onFocusChanged.emit(-1);
+    expect(await readActivityHistory()).toMatchObject([{ activeMs: 6000 }]);
+    vi.spyOn(timelineStore, "all").mockRejectedValueOnce(new Error("unavailable"));
+    await expect(exportActivity()).rejects.toThrow("unavailable");
+    expect((await exportActivity()).timeline).toMatchObject([{ activeMs: 3000 }]);
   });
 
   it("ranks only active time and uses local calendar days across midnight", () => {

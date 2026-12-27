@@ -20,7 +20,9 @@ Open settings from the extension’s toolbar icon. Under **Blocked websites**, e
 
 **Screen time** ranks websites by time in Chrome’s focused tab. Choose today, yesterday, the last seven calendar days, or all recorded time. Tracking starts when the extension runs. After five minutes without input, the focused tab keeps counting only while Chrome reports unmuted audio. This includes audio-only playback. Chrome’s sound indicator can linger briefly after a pause or stay on when a player mutes a live stream. Muting the tab itself disables the audio exception. Locking the screen or switching apps pauses tracking. If Chrome misses the first app switch, the timer can include about one extra second. Incognito tabs and browser pages are excluded.
 
-The report groups `www.example.com` with `example.com` and lists `docs.example.com` separately. X and Twitter share the `x.com` total. **Browsing activity** shows the time of day for blocked visits and X usage, including older hourly records. **Clear history** resets both reports. All data stays on your device. See the [privacy policy](docs/privacy-policy.md).
+The report groups `www.example.com` with `example.com` and lists `docs.example.com` separately. X and Twitter share the `x.com` total. **Browsing activity** shows the time of day for blocked visits and X usage, including older hourly records. **Export JSON** under **Browsing activity** downloads all recorded screen-time and blocked-visit totals, plus an ordered timeline for today and the previous 89 local calendar days. The export includes every period regardless of the selected filter. Each visit has a hostname, UTC start and end timestamps, duration in milliseconds and time zone offset in minutes (UTC minus local time). Older totals cannot reconstruct past visits.
+
+**Clear history** deletes both reports and the timeline from this browser. Downloaded files remain on your device. See the [privacy policy](docs/privacy-policy.md).
 
 ## Install on Chrome
 

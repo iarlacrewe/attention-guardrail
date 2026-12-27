@@ -1,5 +1,6 @@
 """Load the shipped Manifest V3 build in Chrome and exercise it on a local X fixture."""
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -366,6 +367,12 @@ class ExtensionTest(unittest.TestCase):
         expect(post.locator(".native-engagement")).to_be_hidden()
         expect(self.page.locator("[data-testid='SideNav_NewTweet_Button']")).to_be_hidden()
 
+    def download_activity(self, page):
+        with page.expect_download() as download:
+            page.get_by_role("button", name="Export JSON").click()
+        self.assertRegex(download.value.suggested_filename, r"^attention-guardrail-activity-.*\.json$")
+        return json.loads(download.value.path().read_text())
+
     @unittest.skipIf(FIREFOX_FIXTURE, "Screen time uses Chrome focus and idle events")
     def test_screen_time_follows_focused_sites_and_skips_background_navigation(self):
         self.context.route("https://*.example.org/**", lambda route: route.fulfill(
@@ -397,11 +404,28 @@ class ExtensionTest(unittest.TestCase):
         other.locator("#screenTimePeriod").get_by_text("Yesterday").click()
         expect(other.get_by_role("radio", name="Yesterday")).to_be_checked()
         expect(other.locator("#screenTimeTotal")).to_have_text("No screen time recorded")
+        exported = self.download_activity(other)
+        self.assertEqual(exported["version"], 1)
+        self.assertEqual([visit["domain"] for visit in exported["timeline"]], ["example.org", "docs.example.org"])
+        for visit in exported["timeline"]:
+            duration = datetime.fromisoformat(visit["end"]) - datetime.fromisoformat(visit["start"])
+            self.assertEqual(round(duration.total_seconds() * 1000), visit["activeMs"])
+            self.assertEqual(visit["activeMs"], sum(row["activeMs"] for row in exported["activity"]
+                                                    if row["domain"] == visit["domain"]))
+        self.assertNotRegex(json.dumps(exported), r"secret|private|hidden|background.example.org|activeTabId")
+        other.get_by_role("radio", name="Yesterday").focus()
         other.keyboard.press("ArrowRight")
         expect(other.get_by_role("radio", name="Last 7 days")).to_be_checked()
         expect(sites).to_have_count(2)
         other.locator("#screenTimePeriod").get_by_text("All time").click()
         expect(sites).to_have_count(2)
+        other.once("dialog", lambda dialog: dialog.accept())
+        other.get_by_role("button", name="Clear history").click()
+        expect(other.locator("#activityStatus")).to_have_text("Activity history cleared.")
+        expect(other.locator("#exportActivity")).to_be_disabled()
+        empty = other.evaluate("""async () => chrome.runtime.sendMessage({type: 'guardrail:export-activity'})""")
+        self.assertEqual(empty["data"]["timeline"], [])
+        self.assertEqual(empty["data"]["activity"], [])
 
     @unittest.skipIf(FIREFOX_FIXTURE, "Screen time uses Chrome focus and idle events")
     def test_screen_time_while_idle_follows_real_tab_audio_and_mute_events(self):
@@ -490,6 +514,16 @@ class ExtensionTest(unittest.TestCase):
         self.assertTrue(report.evaluate("el => el.scrollWidth <= el.clientWidth"))
         expect(report.get_by_role("radio", name="All time")).to_be_checked()
         self.capture_home("screen-time-narrow-dark")
+        intro = self.page.locator(".activity-intro")
+        self.assertTrue(intro.evaluate("el => el.scrollWidth <= el.clientWidth"))
+        if not FIREFOX_FIXTURE:
+            exported = self.download_activity(self.page)
+            self.assertEqual(exported["timeline"], [])
+            self.assertEqual(len(exported["activity"]), 4)
+            self.assertEqual(sum(row["blockedAttempts"] for row in exported["activity"]), 4)
+            self.assertTrue(any("hour" in row for row in exported["activity"]))
+            if destination := os.environ.get("FEED_SCREENSHOT_DIR"):
+                intro.screenshot(path=Path(destination) / "activity-actions-dark.png")
         self.page.set_viewport_size({"width": 1280, "height": 800})
         self.page.emulate_media(color_scheme="light")
         active = charts.get_by_role("group", name="Active time on X in 15-minute intervals")

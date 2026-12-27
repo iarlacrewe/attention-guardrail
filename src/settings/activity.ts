@@ -4,6 +4,7 @@ import { STORAGE_KEYS } from "@/shared/constants";
 import type { RuntimeResponse } from "@/types/messages";
 
 const status = document.querySelector<HTMLParagraphElement>("#activityStatus")!;
+const exportButton = document.querySelector<HTMLButtonElement>("#exportActivity")!;
 const clearButton = document.querySelector<HTMLButtonElement>("#clearActivity")!;
 const charts = document.querySelector<HTMLDivElement>("#activityCharts")!;
 const screenTime = document.querySelector<HTMLElement>("#screenTime")!;
@@ -139,6 +140,7 @@ async function loadActivity(): Promise<void> {
     charts.append(details);
   }
   charts.hidden = !chartRows.length;
+  exportButton.disabled = !rows.length;
   clearButton.disabled = !rows.length;
   status.textContent = rows.length ? "" : "No activity recorded yet.";
 }
@@ -147,8 +149,25 @@ function report(error: unknown): void {
   status.textContent = error instanceof Error ? error.message : "Could not read activity.";
 }
 
+async function downloadActivity(): Promise<void> {
+  const response = await browserApi.runtime.sendMessage({ type: "guardrail:export-activity" }) as RuntimeResponse;
+  if (!response?.ok || !response.data) throw new Error(response?.error ?? "Could not export activity.");
+  const file = new Blob([JSON.stringify(response.data)], { type: "application/json" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = `attention-guardrail-activity-${new Date().toISOString().slice(0, 10)}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+exportButton.addEventListener("click", () => {
+  status.textContent = "";
+  exportButton.disabled = true;
+  void downloadActivity().catch(report).finally(() => { exportButton.disabled = !history.length; });
+});
+
 clearButton.addEventListener("click", () => {
-  if (!window.confirm("Clear the recorded activity on this device?")) return;
+  if (!window.confirm("Clear all screen time, website visits and blocked visits on this device?")) return;
   clearButton.disabled = true;
   const clear = async () => {
     const response = await browserApi.runtime.sendMessage({ type: "guardrail:clear-activity" }) as RuntimeResponse;
