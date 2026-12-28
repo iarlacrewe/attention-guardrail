@@ -1,4 +1,5 @@
 import { browserApi } from "@/shared/browser-polyfill";
+import { EXTENSION_NAME } from "@/shared/constants";
 import type { DailyContext, DailyViewResult, RuntimeMessage, RuntimeResponse } from "@/types/messages";
 import type { SessionSnapshot } from "@/types/session";
 
@@ -7,7 +8,7 @@ const ownerToken = crypto.randomUUID();
 async function request<T>(message: RuntimeMessage): Promise<T> {
   const response = await browserApi.runtime.sendMessage(message) as RuntimeResponse<T> | undefined;
   if (!response?.ok) {
-    throw new Error(response?.error ?? "FocusDeck background is unavailable.");
+    throw new Error(response?.error ?? `${EXTENSION_NAME} background is unavailable.`);
   }
   return response.data as T;
 }

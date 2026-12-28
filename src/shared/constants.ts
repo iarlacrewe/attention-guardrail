@@ -14,7 +14,7 @@ export const STORAGE_KEYS = {
 } as const;
 
 export const ACTION_RATE_LIMIT_MS = 1000;
-export const EXTENSION_NAME = "Attention Guardrail";
+export const EXTENSION_NAME = "Aire";
 
 export const OVERLAY_HOST_ID = "focusdeck-overlay-host";
 export const OVERLAY_Z_INDEX = 2_147_483_000;

@@ -299,12 +299,12 @@ def main():
             parser.error("Close the dedicated Chrome profile before running the smoke test")
         extension = profile / "guardrail-candidate"
         if extension.exists():
-            assert json.loads((extension / "manifest.json").read_text())["name"] == "Attention Guardrail"
+            assert json.loads((extension / "manifest.json").read_text())["name"] == "Aire"
             shutil.rmtree(extension)
         with ZipFile(args.zip) as archive:
             archive.extractall(extension)
         manifest = json.loads((extension / "manifest.json").read_text())
-        assert manifest["name"] == "Attention Guardrail" and manifest["manifest_version"] == 3
+        assert manifest["name"] == "Aire" and manifest["manifest_version"] == 3
         with sync_playwright() as playwright:
             with candidate_browser(playwright, profile, extension, args.output, args.manual_login) as context:
                 page = context.pages[0]

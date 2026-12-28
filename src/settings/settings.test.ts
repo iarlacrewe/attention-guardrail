@@ -104,7 +104,7 @@ describe("settings save draft isolation", () => {
     elements["#applyChanges"].emit("click");
     await settle();
 
-    expect(elements["#status"].textContent).toBe("Couldn't load the daily limit. Try saving again.");
+    expect(elements["#status"].textContent).toBe("Couldn't load the daily post limit on X. Try saving again.");
     expect(elements["#applyChanges"].disabled).toBe(false);
     expect(mocks.send.mock.calls.some(([message]) => message.type.startsWith("focusdeck:set-"))).toBe(false);
 

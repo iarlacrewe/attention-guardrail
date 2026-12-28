@@ -34,7 +34,7 @@ class ReleaseTest(unittest.TestCase):
         self.candidate.mkdir()
         self.archive = self.candidate / "attention-guardrail-chrome-v1.3.1.12.zip"
         with ZipFile(self.archive, "w") as archive:
-            archive.writestr("manifest.json", json.dumps({"name": "Attention Guardrail", "manifest_version": 3, "version": "1.3.1.12"}))
+            archive.writestr("manifest.json", json.dumps({"name": "Aire", "manifest_version": 3, "version": "1.3.1.12"}))
             archive.writestr("content.js", "window.example = true;")
         self.meta = {"format": 1, "repository": release.REPOSITORY, "source_sha": SOURCE, "source_tree": TREE,
                      "run_id": 123, "run_attempt": 1, "version": "1.3.1.12", "archive": self.archive.name,

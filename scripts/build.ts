@@ -47,4 +47,4 @@ writeFileSync(join(distDir, "manifest.json"), JSON.stringify(manifest, null, 2) 
 const iconsDir = join(distDir, "icons");
 await generateIcons(iconsDir);
 
-console.log(`Built Attention Guardrail for ${browser} -> dist/${browser}`);
+console.log(`Built ${manifest.name} for ${browser} -> dist/${browser}`);

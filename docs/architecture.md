@@ -1,6 +1,6 @@
-# Attention Guardrail architecture
+# Aire architecture
 
-Attention Guardrail is a Manifest V3 extension. X renders the posts, videos, composer, and feed. Guardrail decides which Home post can be read, gives it a reading area, and provides a small set of controls around it.
+Aire is a Manifest V3 extension. X renders the posts, videos, composer, and feed. Aire decides which Home post can be read, gives it a reading area, and provides a small set of controls around it.
 
 ```mermaid
 flowchart LR

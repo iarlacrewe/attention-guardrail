@@ -22,6 +22,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-fd-theme="light"]) {
     color-scheme: dark;
+    --landscape-brightness: .68;
     --paper: #182522;
     --surface: #20312d;
     --surface-sunken: #1c2b28;
@@ -40,6 +41,7 @@
 
 :root[data-fd-theme="dark"] {
   color-scheme: dark;
+  --landscape-brightness: .68;
   --paper: #182522;
   --surface: #20312d;
   --surface-sunken: #1c2b28;
@@ -90,16 +92,38 @@ button {
 .page {
   max-width: 760px;
   margin: 0 auto;
-  padding: 40px 24px 32px;
+  padding: 20px 24px 32px;
 }
 
 /* Masthead */
 
 .masthead {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 20px;
+  padding: 18px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.landscape {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 auto;
+  width: 70%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 62%;
+  mask-image: linear-gradient(to right, transparent 19%, black 57%);
+  filter: brightness(var(--landscape-brightness, 1));
+}
+
+.brand {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 28px;
+  gap: 10px;
 }
 
 .brand-icon {
@@ -117,9 +141,13 @@ button {
 }
 
 .masthead p {
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 14px;
+  margin: 8px 0 0 3px;
+  font: 30px/1.1 Georgia, serif;
+  letter-spacing: -.04em;
+}
+
+.masthead em {
+  color: var(--accent);
 }
 
 /* Sections */
@@ -433,13 +461,25 @@ label.row {
   flex: none;
 }
 
-@media (max-width: 560px) {
-  .page {
-    padding: 32px 16px 16px;
+@media (max-width: 720px) {
+  .masthead {
+    padding: 16px;
   }
 
-  .masthead {
-    margin-bottom: 32px;
+  .masthead p {
+    font-size: 23px;
+    max-width: 6em;
+  }
+
+  .landscape {
+    width: 100%;
+    mask-image: linear-gradient(to right, transparent 42%, black 72%);
+  }
+}
+
+@media (max-width: 560px) {
+  .page {
+    padding: 16px;
   }
 
   .row {
@@ -672,5 +712,4 @@ label.row {
   color: var(--muted);
 }
 
-.masthead > div { min-width: 0; }
-.brand-wordmark { display: block; width: 226px; max-width: 100%; height: auto; }
+.brand-wordmark { display: block; width: 69px; max-width: 100%; height: auto; }
