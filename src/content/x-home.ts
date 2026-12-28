@@ -301,6 +301,8 @@ function syncHomeTabs(primary: Element): void {
   while (strip && strip !== primary && !strip.contains(following!)) strip = strip.parentElement;
   if (!strip || strip === primary) { clearTabStrip(); return; }
 
+  // The wider header can include X's logo link with aria-current="page".
+  const tabGroup = strip;
   const excluded = `${X_CARD_SELECTOR}, article, [data-testid='cellInnerDiv'], ${COMPOSER_SELECTOR}`;
   while (strip.parentElement && strip.parentElement !== primary && !strip.parentElement.querySelector(excluded)) {
     strip = strip.parentElement;
@@ -322,7 +324,7 @@ function syncHomeTabs(primary: Element): void {
     old.toggleAttribute(TAB_BRANCH_ATTR, branches.has(old));
     old.toggleAttribute(TAB_ALLOWED_ATTR, allowed.has(old));
   }
-  const selected = candidates.find((tab) => strip.contains(tab) &&
+  const selected = candidates.find((tab) => tabGroup.contains(tab) &&
     tab.matches("[aria-selected='true'], [aria-current='page'], [data-state='active']"));
   if (selected && !allowed.has(selected)) {
     if (correctedTab !== selected) {

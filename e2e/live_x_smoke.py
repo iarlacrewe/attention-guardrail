@@ -61,6 +61,8 @@ def assert_home_contract(page):
             page.get_by_role("combobox", name=re.compile(r"search|búsqueda|buscar", re.I)).filter(visible=True).count()):
         errors.append("a native search box is visible on Home")
     tabs = page.locator("[role='tab'], [data-slot='xds-tabs-trigger']").filter(visible=True)
+    if tabs.and_(page.locator("[aria-expanded='true']")).count():
+        errors.append("Home opened a timeline menu over the composer")
     if [label.strip().lower() for label in tabs.all_inner_texts()] not in (
         ["for you", "following"], ["para ti", "siguiendo"], ["voor jou", "volgend"]
     ):
