@@ -275,6 +275,21 @@ def candidate_browser(playwright, profile, extension, output, manual_login):
                 process.wait(timeout=15)
 
 
+def install_candidate(profile, candidate):
+    extension = profile / "guardrail-candidate"
+    with ZipFile(candidate) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        if manifest.get("name") != "Aire" or manifest.get("manifest_version") != 3:
+            raise ValueError("Expected an Aire MV3 candidate")
+        if extension.exists():
+            previous = json.loads((extension / "manifest.json").read_text())
+            if previous.get("name") not in ("Aire", "Attention Guardrail") or previous.get("manifest_version") != 3:
+                raise ValueError("Refusing to replace an unrelated extension")
+            shutil.rmtree(extension)
+        archive.extractall(extension)
+    return extension
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path, help="The inner extension ZIP from the GitHub candidate artifact")
@@ -297,14 +312,7 @@ def main():
         lock = profile / "SingletonLock"
         if lock.exists() or lock.is_symlink():
             parser.error("Close the dedicated Chrome profile before running the smoke test")
-        extension = profile / "guardrail-candidate"
-        if extension.exists():
-            assert json.loads((extension / "manifest.json").read_text())["name"] == "Aire"
-            shutil.rmtree(extension)
-        with ZipFile(args.zip) as archive:
-            archive.extractall(extension)
-        manifest = json.loads((extension / "manifest.json").read_text())
-        assert manifest["name"] == "Aire" and manifest["manifest_version"] == 3
+        extension = install_candidate(profile, args.zip)
         with sync_playwright() as playwright:
             with candidate_browser(playwright, profile, extension, args.output, args.manual_login) as context:
                 page = context.pages[0]
