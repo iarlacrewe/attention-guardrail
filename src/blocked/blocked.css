@@ -54,4 +54,4 @@ button:focus-visible {
 
 .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 32px; }
 .brand-icon { width: 32px; height: 32px; flex: none; }
-.brand-wordmark { width: 226px; max-width: calc(100% - 44px); height: auto; }
+.brand-wordmark { width: 46px; max-width: calc(100% - 44px); height: auto; }

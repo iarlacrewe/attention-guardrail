@@ -263,7 +263,7 @@ input {
   flex: none;
 }
 
-.fd-brand-wordmark { width: 216px; height: auto; max-width: 100%; }
+.fd-brand-wordmark { width: 46px; height: auto; max-width: 100%; }
 
 .fd-modal-title {
   font-family: var(--fd-font-display);

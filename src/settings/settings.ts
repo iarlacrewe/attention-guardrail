@@ -77,7 +77,7 @@ function markUnsaved(): void {
   setStatus("Unsaved changes");
 }
 
-// Size the big limit numeral to its digits so "posts a day" sits right after it.
+// Size the big limit numeral to keep the unit beside it.
 function sizeLimitInput(): void {
   sharedDailyLimit.style.width = `${Math.max(1, sharedDailyLimit.value.length) + 0.4}ch`;
 }
@@ -85,7 +85,7 @@ function sizeLimitInput(): void {
 function renderUsage(): void {
   const meter = usageMeter.parentElement;
   if (!todayUsage) {
-    usageSummary.textContent = "Couldn't load today's count.";
+    usageSummary.textContent = "Couldn't load today's X post count.";
     meter?.setAttribute("data-state", "off");
     return;
   }
@@ -95,14 +95,14 @@ function renderUsage(): void {
   const count = document.createElement("strong");
 
   if (limit <= 0) {
-    count.textContent = plural(viewed, "post");
+    count.textContent = plural(viewed, "X post");
     usageSummary.replaceChildren(count, " viewed today. No daily limit set.");
     meter?.setAttribute("data-state", "off");
     return;
   }
 
   count.textContent = String(viewed);
-  usageSummary.replaceChildren(count, ` of ${plural(limit, "post")} viewed today`);
+  usageSummary.replaceChildren(count, ` of ${plural(limit, "X post")} viewed today`);
   usageMeter.style.width = `${Math.min(100, (viewed / limit) * 100)}%`;
   meter?.setAttribute("data-state", viewed >= limit ? "over" : "on");
 }
@@ -159,7 +159,7 @@ async function applyAllChanges(): Promise<void> {
   try {
     const existingLimitsRes = await send<DailyLimitsConfig>({ type: "focusdeck:get-daily-limits" });
     if (!existingLimitsRes.ok || !existingLimitsRes.data) {
-      setStatus(existingLimitsRes.error ?? "Couldn't load the daily limit. Try saving again.");
+      setStatus(existingLimitsRes.error ?? "Couldn't load the daily post limit on X. Try saving again.");
       return;
     }
     const dailyLimitPayload: DailyLimitsConfig = {
@@ -183,7 +183,7 @@ async function applyAllChanges(): Promise<void> {
     }
 
     if (!limitsRes.ok) {
-      setStatus(limitsRes.error ?? "Couldn't save the daily limit.");
+      setStatus(limitsRes.error ?? "Couldn't save the daily post limit on X.");
       return;
     }
 
@@ -271,24 +271,24 @@ resetDefaults.addEventListener("click", () => {
 
 clearSnapshot.addEventListener("click", () => {
   void send({ type: "focusdeck:clear-session-snapshot" }).then((response) => {
-    setStatus(response.ok ? "Unfinished session cleared" : response.error ?? "Couldn't clear the unfinished session.");
+    setStatus(response.ok ? "Unfinished X session cleared" : response.error ?? "Couldn't clear the unfinished X session.");
   });
 });
 
 clearDailyUsage.addEventListener("click", () => {
-  if (!window.confirm("Reset today's post count to 0?")) {
+  if (!window.confirm("Reset today's X post count to 0?")) {
     return;
   }
 
   void send<DailyUsage>({ type: "focusdeck:clear-daily-usage" }).then((response) => {
     if (!response.ok || !response.data) {
-      setStatus(response.error ?? "Couldn't reset today's count.");
+      setStatus(response.error ?? "Couldn't reset today's X post count.");
       return;
     }
 
     todayUsage = response.data;
     renderUsage();
-    setStatus("Today's count reset");
+    setStatus("Today's X post count reset");
   });
 });
 
