@@ -137,6 +137,15 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-focusdeck-focused='true']")).to_have_id(f"post-{id}")
         expect(self.page.locator(f"#post-{id}")).to_be_visible()
 
+    def test_current_home_link_does_not_open_the_selected_timeline_menu(self):
+        self.start("?spanish&dark&timelineMenu")
+        tab = self.page.get_by_role("tab", name="Para ti")
+        expect(tab).to_have_attribute("aria-expanded", "false")
+        assert_home_contract(self.page)
+        tab.click()
+        with self.assertRaisesRegex(AssertionError, "timeline menu"):
+            assert_home_contract(self.page)
+
     def test_release_smoke_rejects_the_blank_feed_and_leaked_home_chrome(self):
         self.start("?spanish&dark")
         assert_home_contract(self.page)
