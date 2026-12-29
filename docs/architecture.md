@@ -24,6 +24,8 @@ The reader leaves post identity, media, and links with X. Tall posts scroll insi
 
 The route policy in `src/content/x-routes.ts` permits Home, native Explore/search, settings, profiles, posts/media, composer and display controls. Unsupported app routes use `location.replace` to return Home on direct entry and SPA navigation. Authentication/recovery routes remain native, and non-app subdomains such as docs and API hosts are untouched. The policy is inactive when the extension is disabled. Media viewers reserve space for the sidebar. Native media, composer, advanced search and display overlays hide the usage panel so it cannot cover their content.
 
+When X renders multiple distinct posts in one timeline row, the reader scrolls their shared container and highlights one action target at a time. The last reply supplies the shared progress key so removing the parent leaves the rest of the conversation actionable, including at the cap. The reader records individual member IDs in memory for revisiting posts after the limit. Quotes and adjacent rows are separate from this grouping.
+
 Like and Dislike use X's native actions and advance after success. The action order is Repost, Bookmark, Like, Dislike, Next. Next advances without sending feedback. Bookmark, Repost, and Share delegate to the native controls when present. Changing posts pauses the previous post's media, and a playback guard pauses media that starts inside a gated post. When X leaves the view count out of Home, the Views link opens the original post. The Dislike glyph is bundled so it's available before X renders the native menu.
 
 ## Storage and tracking

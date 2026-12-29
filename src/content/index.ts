@@ -331,7 +331,7 @@ function ensureFocusLayerStyle(): void {
     }
 
     html[data-guardrail-gated] :is(main, [role='main'], [data-testid='primaryColumn'])
-      :is(${X_CARD_SELECTOR}, [data-href*='/status/'], [data-testid='cellInnerDiv'], li[data-index]):not([data-focusdeck-focused], [data-focusdeck-focused] *, [data-guardrail-viewed], [data-guardrail-viewed] *, :has([data-focusdeck-focused], [data-guardrail-viewed])),
+      :is(${X_CARD_SELECTOR}, [data-href*='/status/'], [data-testid='cellInnerDiv'], li[data-index]):not([data-focusdeck-focused], [data-focusdeck-focused] *, [data-guardrail-companion], [data-guardrail-companion] *, [data-guardrail-viewed], [data-guardrail-viewed] *, :has([data-focusdeck-focused], [data-guardrail-viewed])),
     [data-focusdeck-hidden='true'] {
       visibility: hidden !important;
       pointer-events: none !important;
@@ -414,6 +414,7 @@ function ensureFocusLayerStyle(): void {
       pointer-events: none !important;
     }
 
+    [data-guardrail-companion],
     [data-focusdeck-focused='true'] {
       visibility: visible !important;
       opacity: 1 !important;
@@ -436,6 +437,7 @@ function ensureFocusLayerStyle(): void {
 
 function clearFocusLayer(): void {
   clearXHomeActions();
+  document.querySelectorAll("[data-guardrail-companion]").forEach((node) => node.removeAttribute("data-guardrail-companion"));
   feedLocked = false;
   document.querySelectorAll<HTMLElement>("[data-focusdeck-focused='true']").forEach((node) => {
     node.removeAttribute("data-focusdeck-focused");
@@ -488,8 +490,12 @@ function enforcePostLimitExploreMode(): void {
   }
 }
 
+function individualKey(handle: PostHandle): string | null {
+  return adapter?.getProgressKey ? adapter.getProgressKey({ id: handle.id, element: handle.element }) : handle.id;
+}
+
 function applyPostLimitStateForHandle(handle: PostHandle): boolean {
-  const progressKey = adapter?.getProgressKey ? adapter.getProgressKey(handle) : handle.id;
+  const progressKey = individualKey(handle);
   const viewed = isHandleViewedInPostLimit(postLimitViewedProgressKeys, handle.id, progressKey);
 
   handle.element.toggleAttribute("data-guardrail-viewed", viewed);
@@ -538,7 +544,7 @@ function enablePostLimitExploreMode(reason: "daily" | "session", viewedProgressK
   postLimitExploreMode = reason;
   const currentHandleKeys: PostLimitHandleKey[] = adapter.getFeedItems().map((handle) => ({
     handleId: handle.id,
-    progressKey: adapter.getProgressKey ? adapter.getProgressKey(handle) : handle.id
+    progressKey: individualKey(handle)
   }));
   postLimitViewedProgressKeys = expandPostLimitViewedKeys(new Set(viewedProgressKeys), currentHandleKeys);
   enforcePostLimitExploreMode();
@@ -619,6 +625,7 @@ function setFeedLocked(locked: boolean, force = false, feedItems?: PostHandle[])
 
   for (const handle of feedItems ?? adapter.getFeedItems()) {
     if (shouldLock) {
+      handle.element.removeAttribute("data-guardrail-companion");
       handle.element.setAttribute("data-focusdeck-locked", "true");
       handle.element.removeAttribute("data-focusdeck-focused");
       handle.element.removeAttribute("data-focusdeck-hidden");
@@ -835,7 +842,7 @@ function isAllowedCardUnchanged(card: HTMLElement): boolean {
 
   const shown = postLimitExploreMode
     ? !card.hasAttribute("data-focusdeck-post-limit-blocked")
-    : card.hasAttribute("data-focusdeck-focused");
+    : card.hasAttribute("data-focusdeck-focused") || card.hasAttribute("data-guardrail-companion");
   return shown && adapter.getHandleId(card) === allowedId;
 }
 
@@ -853,14 +860,17 @@ async function retryHome(): Promise<void> {
 
 function gateCard(card: HTMLElement): void {
   const id = allowedCardIds.get(card);
-  if (id && card.hasAttribute("data-focusdeck-focused")) adapter?.pauseMedia?.({ id, element: card });
+  if (id && (card.hasAttribute("data-focusdeck-focused") || card.hasAttribute("data-guardrail-companion"))) {
+    adapter?.pauseMedia?.({ id, element: card });
+  }
+  card.removeAttribute("data-guardrail-companion");
   card.removeAttribute("data-focusdeck-focused");
   card.setAttribute("data-focusdeck-hidden", "true");
 }
 
 function recoverHome(): void {
   clearXHomeActions();
-  document.querySelectorAll<HTMLElement>("[data-focusdeck-focused='true']").forEach(gateCard);
+  document.querySelectorAll<HTMLElement>("[data-focusdeck-focused='true'], [data-guardrail-companion]").forEach(gateCard);
   ensureOverlay().setRecovery(retryHome);
 }
 
@@ -1073,37 +1083,23 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   }
 
   setFeedLocked(false);
-  const handles = view.feedItems;
-  for (const handle of handles) {
-    if (handle.element === view.focusedHandle?.element && handle.id === focusedId) {
-      allowedCardIds.set(handle.element, handle.id);
-      if (!handle.element.hasAttribute("data-focusdeck-focused")) {
-        handle.element.setAttribute("data-focusdeck-focused", "true");
-      }
-      if (handle.element.hasAttribute("data-focusdeck-hidden")) {
-        handle.element.removeAttribute("data-focusdeck-hidden");
-      }
-      if (handle.element.hasAttribute("data-focusdeck-dimmed")) {
-        handle.element.removeAttribute("data-focusdeck-dimmed");
-      }
-      if (handle.element.hasAttribute("data-focusdeck-locked")) {
-        handle.element.removeAttribute("data-focusdeck-locked");
-      }
+  const conversation = view.focusedHandle?.conversation;
+  for (const handle of view.feedItems) {
+    const card = handle.element;
+    const active = handle === view.focusedHandle && handle.id === focusedId;
+    const companion = !active && Boolean(conversation && handle.conversation === conversation && engine?.hasPresentedMember(handle.id));
+    if (active || companion) {
+      allowedCardIds.set(card, handle.id);
+      if (active) card.setAttribute("data-focusdeck-focused", "true");
+      else card.removeAttribute("data-focusdeck-focused");
+      card.toggleAttribute("data-guardrail-companion", companion);
+      card.removeAttribute("data-focusdeck-hidden");
     } else {
-      allowedCardIds.delete(handle.element);
-      if (!handle.element.hasAttribute("data-focusdeck-hidden")) {
-        handle.element.setAttribute("data-focusdeck-hidden", "true");
-      }
-      if (handle.element.hasAttribute("data-focusdeck-focused")) {
-        handle.element.removeAttribute("data-focusdeck-focused");
-      }
-      if (handle.element.hasAttribute("data-focusdeck-dimmed")) {
-        handle.element.removeAttribute("data-focusdeck-dimmed");
-      }
-      if (handle.element.hasAttribute("data-focusdeck-locked")) {
-        handle.element.removeAttribute("data-focusdeck-locked");
-      }
+      gateCard(card);
+      allowedCardIds.delete(card);
     }
+    card.removeAttribute("data-focusdeck-dimmed");
+    card.removeAttribute("data-focusdeck-locked");
   }
 
   if (isRedesignedHome() && phase === "active") {
@@ -1112,7 +1108,8 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
       focusedId,
       (decision) => { void decideOnPost(decision); },
       () => { void advanceXHome(); },
-      (message) => { setStatus(message); }
+      (message) => { setStatus(message); },
+      conversation
     );
   } else {
     clearXHomeActions();
@@ -1376,7 +1373,7 @@ async function finishPostLimitSession(completedEngine: DeckEngine): Promise<void
   if (postLimitExploreMode === "daily") {
     postLimitExploreMode = "both";
   } else {
-    enablePostLimitExploreMode("session", completedEngine.getViewState()?.snapshot.stats.viewedPostIds ?? []);
+    enablePostLimitExploreMode("session", completedEngine.getPresentedProgressKeys());
   }
   await completedEngine.stop("manual");
   if (engine !== completedEngine) return;

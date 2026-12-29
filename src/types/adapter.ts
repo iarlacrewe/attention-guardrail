@@ -1,9 +1,15 @@
 export type PostDecision = "notInterested" | "like";
 export type AdapterAction = PostDecision | "bookmark";
 
+export interface Conversation {
+  element: HTMLElement;
+  ids: string[];
+}
+
 export interface PostHandle {
   id: string;
   element: HTMLElement;
+  conversation?: Conversation;
 }
 
 export type ImageMediaItem = {

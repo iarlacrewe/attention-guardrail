@@ -5,7 +5,7 @@ import { XReaderViewport, X_READER_STYLE } from "./x-reader";
 import { setXUsagePanel, X_USAGE_STYLE } from "./x-usage";
 import { ACTIONS_ATTR, createXPostControls, installXPostMenu, syncXPostControls, X_POST_CONTROLS_STYLE } from "./x-post-controls";
 
-import type { PostDecision } from "@/types/adapter";
+import type { Conversation, PostDecision } from "@/types/adapter";
 
 export const X_HOME_ATTR = "data-focusdeck-home";
 export const X_LAYOUT_ATTR = "data-guardrail-x-layout";
@@ -182,7 +182,7 @@ export const X_HOME_STYLE = `
      [aria-label='Mensajes' i], a[href='/grok'], a[href='/messages']):not([${PRIMARY_ATTR}] *, [role='menu'] *) {
     display: none !important;
   }
-  html[${X_HOME_ATTR}] [data-focusdeck-focused='true'] ${NATIVE_ACTION_SELECTOR} {
+  html[${X_HOME_ATTR}] :is([data-focusdeck-focused='true'], [data-guardrail-companion]) ${NATIVE_ACTION_SELECTOR} {
     position: absolute !important;
     inset: auto 1rem 0;
     margin: 0 !important;
@@ -462,7 +462,8 @@ export function syncXHomeActions(
   identity: string,
   onDecision: (decision: PostDecision) => void,
   onNext: () => void,
-  onStatus: (message: string) => void
+  onStatus: (message: string) => void,
+  conversation?: Conversation
 ): void {
   const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
   if (!primary) return;
@@ -480,5 +481,9 @@ export function syncXHomeActions(
   }
   homeCard = card;
   syncXPostControls(card, homeActions);
-  viewport?.render(primary, card, identity, getHomeChrome(primary));
+  const position = conversation ? conversation.ids.indexOf(identity) + 1 : 0;
+  const label = homeActions.querySelector<HTMLElement>("[data-guardrail-conversation-label]")!;
+  label.hidden = !conversation;
+  if (conversation) label.textContent = `Post ${position} of ${conversation.ids.length}`;
+  viewport?.render(primary, conversation?.element ?? card, identity, getHomeChrome(primary), conversation ? card : null);
 }

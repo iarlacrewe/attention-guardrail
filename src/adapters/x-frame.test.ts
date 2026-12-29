@@ -105,7 +105,7 @@ describe("X post frames", () => {
     expect(isXAdUnit(frame("12"))).toBe(true);
   });
 
-  it("enumerates each top-level frame in the timeline once, in page order", () => {
+  it("keeps individual action targets and counts only frames in the same conversation row together", () => {
     renderFeed(
       post({ status: "1" }),
       post({ status: "2", attachment: quote("20") }),
@@ -117,7 +117,13 @@ describe("X post frames", () => {
     const items = adapter.getFeedItems();
     expect(items.map((item) => item.id)).toEqual(["x-status-1", "x-status-2", "x-status-3", "x-status-4"]);
     expect(items.map((item) => item.element)).toEqual(["1", "2", "3", "4"].map(frame));
-    expect(items.map((item) => adapter.getProgressKey(item))).toEqual(["1", "2", "3", "4"]);
+    expect(items.map((item) => adapter.getProgressKey(item))).toEqual(["1", "2", "4", "4"]);
+    expect(items[0].conversation).toBeUndefined();
+    expect(items[1].conversation).toBeUndefined();
+    expect(items[2].conversation?.element).toBe(frame("3").parentElement);
+    expect(items[3].conversation).toBe(items[2].conversation);
+    frame("3").remove();
+    expect(adapter.getProgressKey(adapter.getFeedItems()[2])).toBe("4");
   });
 
   it("takes a post's identity and permalink from its own frame, not from links inside it", () => {

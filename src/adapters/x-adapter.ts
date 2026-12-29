@@ -1048,8 +1048,9 @@ export class XAdapter implements Adapter {
       return null;
     }
 
-    // Provisional handles let the content layer gate cards before they have a post identity.
-    return /^x-status-(\d+)$/.exec(handle.id)?.[1] ?? null;
+    // X can remove the parent on Dislike. The last reply still identifies the remaining row.
+    const id = handle.conversation?.ids.at(-1) ?? handle.id;
+    return /^x-status-(\d+)$/.exec(id)?.[1] ?? null;
   }
 
   isAdvertisement(handle: PostHandle): boolean {
@@ -1077,7 +1078,26 @@ export class XAdapter implements Adapter {
       return isLikelyFeedPost(element);
     });
 
-    return nodes.map((element) => ({ id: createHandleId(element), element }));
+    const handles: PostHandle[] = nodes.map((element) => ({ id: createHandleId(element), element }));
+    const rows = new Map<HTMLElement, PostHandle[]>();
+    for (const handle of handles) {
+      const row = handle.element.closest<HTMLElement>("li[data-index], [data-item-index], [data-testid='cellInnerDiv']");
+      if (!row) continue;
+      const members = rows.get(row) ?? [];
+      members.push(handle);
+      rows.set(row, members);
+    }
+    for (const [row, members] of rows) {
+      if (members.length < 2 || members.some((member) => !this.getProgressKey(member))) continue;
+      const ids = members.map(({ id }) => id);
+      if (new Set(ids).size !== ids.length) continue;
+      let element = members[0].element.parentElement;
+      while (element && element !== row && !element.contains(members.at(-1)!.element)) element = element.parentElement;
+      if (!element || !row.contains(element)) continue;
+      const conversation = { element, ids };
+      for (const member of members) member.conversation = conversation;
+    }
+    return handles;
   }
 
   focusItem(handle: PostHandle): void {

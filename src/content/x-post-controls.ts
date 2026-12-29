@@ -123,7 +123,11 @@ export function createXPostControls(
     });
     row.append(button);
   }
-  footer.append(metadata, row);
+  const label = document.createElement("span");
+  label.setAttribute("data-guardrail-conversation-label", "");
+  label.setAttribute("aria-live", "polite");
+  label.hidden = true;
+  footer.append(label, metadata, row);
   return footer;
 }
 
@@ -253,6 +257,13 @@ export function installXPostMenu(
 }
 
 export const X_POST_CONTROLS_STYLE = `
+  [data-guardrail-conversation-label]:not([hidden]) {
+    display: block;
+    padding: .5rem 1rem 0;
+    color: var(--guardrail-native-ink, CanvasText);
+    font-size: .8125rem;
+    font-weight: 650;
+  }
   [${METADATA_ATTR}]:not([hidden]) {
     display: flex;
     align-items: baseline;
