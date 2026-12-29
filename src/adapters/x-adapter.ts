@@ -1,5 +1,5 @@
 import {
-  hasXFeedMutation, isXAdUnit, X_CARD_SELECTOR, X_FEED_MUTATION_ATTRIBUTES, X_FRAME_CARD_SELECTOR, X_QUOTE_SELECTOR
+  hasXFeedMutation, isXAdUnit, timelineScroller, X_ROW_SELECTOR, X_CARD_SELECTOR, X_FEED_MUTATION_ATTRIBUTES, X_FRAME_CARD_SELECTOR, X_QUOTE_SELECTOR
 } from "./x-dom";
 import type { ActionResult, Adapter, MediaItem, PostHandle, PostMeta, QuotedPostMeta } from "@/types/adapter";
 
@@ -1289,8 +1289,18 @@ export class XAdapter implements Adapter {
     };
   }
 
-  triggerLazyLoad(): void {
-    window.scrollBy({ top: Math.floor(window.innerHeight * 0.8), behavior: "instant" });
+  triggerLazyLoad(handle?: PostHandle): boolean {
+    const row = handle?.element.closest<HTMLElement>(X_ROW_SELECTOR);
+    const scroller = (row && timelineScroller(row)) ?? document.scrollingElement;
+    if (!scroller) return false;
+    const before = scroller.scrollTop;
+    if (row && scroller !== document.scrollingElement) {
+      window.dispatchEvent(new Event("resize"));
+      scroller.scrollTop += Math.min(200, window.innerHeight / 4);
+      return true;
+    }
+    scroller.scrollTop += Math.floor(window.innerHeight * 0.8);
+    return scroller.scrollTop > before;
   }
 
   pauseMedia(handle?: PostHandle): void {

@@ -1,14 +1,14 @@
-import { X_CARD_SELECTOR } from "@/adapters/x-dom";
+import { timelineScroller, X_CARD_SELECTOR, X_ROW_SELECTOR } from "@/adapters/x-dom";
 import { ACTIONS_ATTR } from "./x-post-controls";
 
 const READER_ATTR = "data-guardrail-reader";
 const CARRIER_ATTR = "data-guardrail-reader-carrier";
 const SHORT_ATTR = "data-guardrail-reader-short";
+const PIN = "--guardrail-header-shift";
 const SHIFT = "--guardrail-reader-shift";
 const HEIGHT = "--guardrail-reader-height";
 const GAP = 8;
 const MIN_BODY_HEIGHT = 96;
-const ROW_SELECTOR = "[data-testid='cellInnerDiv'], [data-index], [data-item-index]";
 
 export function isReaderArrowScroll(target: EventTarget | null, key: string): boolean {
   return (key === "ArrowDown" || key === "ArrowUp") && target instanceof HTMLElement && target.hasAttribute(READER_ATTR);
@@ -19,7 +19,7 @@ export function isReaderArrowScroll(target: EventTarget | null, key: string): bo
 function findCarrier(card: HTMLElement, column: HTMLElement): HTMLElement {
   let carrier = card;
   for (let node = card.parentElement; node && node !== column; node = node.parentElement) {
-    if (node.matches(ROW_SELECTOR) &&
+    if (node.matches(X_ROW_SELECTOR) &&
         Array.from(node.querySelectorAll(X_CARD_SELECTOR)).every((post) => card.contains(post))) carrier = node;
   }
   return carrier;
@@ -31,6 +31,7 @@ export const X_READER_STYLE = `
     overflow: hidden !important;
     overscroll-behavior: none;
   }
+  [data-guardrail-pinned] { translate: 0 var(${PIN}, 0px) !important; z-index: 2; }
   [${CARRIER_ATTR}] { translate: 0 var(${SHIFT}, 0px) !important; z-index: 1; }
   [${CARRIER_ATTR}]:not([${READER_ATTR}]) { overflow: visible !important; }
   [${READER_ATTR}] {
@@ -63,6 +64,7 @@ export class XReaderViewport {
   private addedTabStop = false;
   private identity: string | null = null;
   private readOffset = 0;
+  private timeline: HTMLElement | null = null;
   private shortAnchor: number | null = null;
 
   private saveReadOffset = (): void => {
@@ -75,7 +77,7 @@ export class XReaderViewport {
   constructor(private readonly footer: HTMLElement) {
     document.body.append(footer);
     window.addEventListener("resize", this.schedule);
-    window.addEventListener("scroll", this.schedule, { passive: true });
+    window.addEventListener("scroll", this.schedule, { passive: true, capture: true });
   }
 
   render(column: HTMLElement, card: HTMLElement | null, identity: string, header: HTMLElement[]): void {
@@ -100,7 +102,9 @@ export class XReaderViewport {
       }
     }
     this.column = column;
+    if (layoutChanged) this.unpinHeader();
     this.header = header;
+    if (card && cardChanged) this.followTimeline(card);
     if (layoutChanged) {
       this.observer?.disconnect();
       this.placementObserver.disconnect();
@@ -116,13 +120,33 @@ export class XReaderViewport {
     if (cardChanged && card) card.scrollTop = this.readOffset;
   }
 
+  private followTimeline(card: HTMLElement): void {
+    const row = card.closest<HTMLElement>(X_ROW_SELECTOR);
+    const previous = this.timeline;
+    this.timeline = row && timelineScroller(row);
+    if (!row || !this.timeline) return;
+    // Moving the reader with CSS alone leaves X's virtualizer parked on the first batch.
+    const delta = row.getBoundingClientRect().top - Math.max(this.timeline.getBoundingClientRect().top, window.innerHeight / 3);
+    if (delta > 0) this.timeline.scrollTop += delta;
+    // The reader's overflow lock can change which element X observed at mount.
+    if (previous !== this.timeline) window.dispatchEvent(new Event("resize"));
+  }
+
+  private unpinHeader(): void {
+    for (const node of this.header) {
+      node.removeAttribute("data-guardrail-pinned");
+      node.style.removeProperty(PIN);
+    }
+  }
+
   destroy(): void {
+    this.unpinHeader();
     this.releaseCard();
     this.observer?.disconnect();
     this.placementObserver.disconnect();
     if (this.requestedFrame) window.cancelAnimationFrame(this.requestedFrame);
     window.removeEventListener("resize", this.schedule);
-    window.removeEventListener("scroll", this.schedule);
+    window.removeEventListener("scroll", this.schedule, true);
     this.footer.remove();
   }
 
@@ -153,8 +177,22 @@ export class XReaderViewport {
     const viewportHeight = root.clientHeight || window.innerHeight;
     const scrollY = document.scrollingElement?.scrollTop ?? 0;
     const bounds = this.column.getBoundingClientRect();
-    const naturalTop = this.header.reduce((bottom, node) =>
-      node.isConnected ? Math.max(bottom, node.getBoundingClientRect().bottom) : bottom, bounds.top) + GAP;
+    const usage = this.column.querySelector<HTMLElement>("[data-guardrail-usage]");
+    const topInset = usage && getComputedStyle(usage).position === "sticky" ? usage.getBoundingClientRect().bottom : 0;
+    let bottom = Math.max(topInset, bounds.top);
+    for (const node of this.header) {
+      if (!node.isConnected) continue;
+      if (this.timeline?.contains(node) && this.timeline.scrollTop > 0) {
+        const previous = Number.parseFloat(node.style.getPropertyValue(PIN)) || 0;
+        node.setAttribute("data-guardrail-pinned", "");
+        setPixels(node, PIN, previous + bottom - node.getBoundingClientRect().top);
+      } else if (node.hasAttribute("data-guardrail-pinned")) {
+        node.removeAttribute("data-guardrail-pinned");
+        node.style.removeProperty(PIN);
+      }
+      bottom = Math.max(bottom, node.getBoundingClientRect().bottom);
+    }
+    const naturalTop = bottom + GAP;
     const nativeBounds = card?.getBoundingClientRect() ?? bounds;
     setPixels(footer, "left", nativeBounds.left);
     setPixels(footer, "width", nativeBounds.width);

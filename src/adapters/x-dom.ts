@@ -85,3 +85,14 @@ export function getXMutationCards(records: MutationRecord[]): Set<HTMLElement> {
   }
   return cards;
 }
+
+export const X_ROW_SELECTOR = "[data-testid='cellInnerDiv'], [data-index], [data-item-index]";
+
+export function timelineScroller(row: HTMLElement): HTMLElement | null {
+  for (let node = row.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+    if (node.scrollHeight <= node.clientHeight) continue;
+    const overflow = getComputedStyle(node).overflowY;
+    if (overflow === "auto" || overflow === "scroll" || (overflow === "hidden" && node === document.body)) return node;
+  }
+  return null;
+}
