@@ -249,7 +249,7 @@ class ExtensionTest(unittest.TestCase):
 
     def test_home_chrome_stays_hidden_after_reaching_the_daily_cap(self):
         self.settings(sharedDailyLimit=2)
-        self.start("?spanish&dark&inlineSuggestions", post_count=2)
+        self.start("?spanish&dark&inlineSuggestions&virtual", post_count=2)
         expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
         check_next(self.page)
         assert_home_contract(self.page)
@@ -257,6 +257,11 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
         expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
         expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
+
+        blocked = self.page.locator("#post-103")
+        self.assertEqual(blocked.evaluate("card => getComputedStyle(card, '::after').visibility"), "visible")
+        self.assertIn("Limit reached", blocked.evaluate("card => getComputedStyle(card, '::after').content"))
+        expect(blocked.locator("[data-testid=tweetText]")).to_be_hidden()
 
     def assert_grok_promotion_is_hidden(self, query):
         self.start(query)
@@ -1031,6 +1036,19 @@ class ExtensionTest(unittest.TestCase):
         nav.get_by_role("link", name="Home", exact=True).click()
         expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
 
+    def test_recovery_pauses_playing_video_and_restores_the_same_count(self):
+        self.start("?playing")
+        self.page.locator("#post-101").get_by_role("button", name="Play test video").click()
+        self.page.wait_for_function("window.testVideo && !testVideo.paused && testVideo.currentTime > 0")
+        self.page.evaluate("document.getElementById('feed-header').hidden = document.getElementById('composer').hidden = true")
+        expect(self.overlay.get_by_role("button", name="Retry")).to_be_visible()
+        expect(self.page.locator("#post-101")).to_be_hidden()
+        self.page.wait_for_function("testVideo.paused")
+        self.page.evaluate("document.getElementById('composer').hidden = false")
+        self.focused(101)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
     def test_advancing_stops_playing_video_after_next_like_and_not_interested(self):
         self.start("?playing")
         for post_id, action in enumerate(["Next", "Like", "Dislike"], start=101):
@@ -1097,6 +1115,79 @@ class ExtensionTest(unittest.TestCase):
         self.focused(201)
         self.action("Next")
         self.focused(202)
+        self.assertEqual(self.audit(), [])
+
+    def test_missing_tabs_icons_and_rails_preserve_one_reader_and_the_daily_cap(self):
+        self.settings(sharedDailyLimit=2)
+        self.page.goto(FEED)
+        self.page.evaluate("""() => {
+            document.querySelector('#feed-header').remove();
+            document.querySelector('aside').remove();
+            document.querySelector('[data-testid=primaryColumn]').removeAttribute('data-testid');
+            for (const card of document.querySelectorAll('#feed article')) {
+                card.removeAttribute('data-testid');
+                card.querySelectorAll('svg').forEach(icon => icon.remove());
+                const wrap = document.createElement('section');
+                card.replaceWith(wrap);
+                wrap.append(card);
+            }
+            const card = document.querySelector('#post-101');
+            for (const action of ['like','bookmark','caret']) {
+                const button = card.querySelector('[data-testid=' + action + ']');
+                button.after(button.cloneNode(true));
+            }
+        }""")
+        self.overlay.get_by_role("button", name="Start 2-post session").click()
+        self.focused(101)
+        expect(self.page.locator("#post-102")).to_be_hidden()
+        self.action("Like")
+        expect(self.overlay.get_by_text("Like button is unavailable", exact=False)).to_be_visible()
+        self.action("Dislike")
+        expect(self.overlay.get_by_text("Unable to locate the post menu.", exact=True)).to_be_visible()
+        expect(self.page.locator('[data-action=bookmark]')).to_be_disabled()
+        self.action("Next")
+        self.focused(102)
+        expect(self.page.locator("#post-101")).to_be_hidden()
+        self.action("Next")
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("2 / 2")
+        expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
+        self.assertEqual(self.audit(), [])
+
+    def test_ambiguous_home_recovers_on_hydration_and_rechecks_recycled_row(self):
+        self.page.goto(FEED)
+        self.page.evaluate("""() => {
+            document.getElementById('composer').hidden = true;
+            const tabs = document.querySelector('[role=tablist]');
+            tabs.removeAttribute('aria-label');
+            tabs.children[0].innerHTML = '<span hidden>Following</span>Discover';
+            tabs.children[1].textContent = 'Subscriptions';
+            tabs.insertAdjacentHTML('beforeend', '<button role="tab" hidden aria-selected="true">Following</button>');
+            document.querySelectorAll('#feed article:not(#post-101)').forEach(card => card.remove());
+        }""")
+        self.overlay.get_by_role("button", name="Start 10-post session").click()
+        retry = self.overlay.get_by_role("button", name="Retry")
+        expect(retry).to_be_visible()
+        retry.click()
+        expect(self.page.locator("#post-101")).to_be_hidden()
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("0 / 20")
+        self.page.evaluate("document.getElementById('composer').hidden = false")
+        self.focused(101)
+        expect(retry).to_have_count(0)
+        card = self.page.locator("#post-101")
+        card.evaluate("""card => {
+            card.querySelector('time').parentElement.remove();
+            card.querySelector('[href$="/analytics"]').remove();
+        }""")
+        expect(retry).to_be_visible()
+        expect(card).to_be_hidden()
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        card.evaluate("""card => {
+            card.id = 'post-999';
+            card.insertAdjacentHTML('afterbegin','<a href="/founder/status/999"><time>Now</time></a>');
+        }""")
+        self.focused(999)
+        expect(retry).to_have_count(0)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("2 / 20")
         self.assertEqual(self.audit(), [])
 
     def test_next_skips_without_sending_feedback(self):
@@ -1198,6 +1289,7 @@ class ExtensionTest(unittest.TestCase):
             history.pushState({}, '', '/home');
         }""")
         expect(self.page).to_have_url("https://x.com/home")
+        expect(self.overlay.get_by_role("button", name="Retry")).to_be_visible()
         expect(self.page.locator("#post-901")).to_be_hidden()
         expect(usage).to_have_text("1 / 10")
         self.page.evaluate("completeHomeTransition()")

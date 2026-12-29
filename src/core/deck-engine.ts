@@ -330,6 +330,10 @@ export class DeckEngine {
     };
   }
 
+  isAwaitingNext(): boolean {
+    return this.decisionInFlight || this.acceptedDecision !== null;
+  }
+
   next(): Promise<boolean> {
     return this.move(1);
   }
@@ -401,7 +405,7 @@ export class DeckEngine {
         if (current.element === this.focusedHandle.element) return true;
         return this.applyFocusedHandle(current, "navigate");
       }
-      if (this.decisionInFlight || this.acceptedDecision) return false;
+      if (this.isAwaitingNext()) return false;
     }
     const target = this.selectViewportHandle(this.adapter.getFeedItems(), selection);
     if (!target) return false;

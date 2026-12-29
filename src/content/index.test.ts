@@ -83,8 +83,9 @@ vi.mock("@/adapters/x-adapter", () => ({ XAdapter: class {
   getPostMeta = () => null;
   focusItem = () => undefined;
 } }));
-vi.mock("@/content/x-home", async (original) => ({
-  ...await original<typeof import("@/content/x-home")>(),
+vi.mock("@/adapters/x-surface", async (original) => ({
+  ...await original<typeof import("@/adapters/x-surface")>(),
+  xPrimary: () => null,
   isXHomeSurfaceReady: () => true
 }));
 vi.mock("@/content/following-bypass", () => ({
@@ -107,6 +108,7 @@ vi.mock("@/content/overlay/overlay", () => ({ OverlayController: class {
   isPromptOrDailyLimitVisible() { return this.prompt || this.daily; }
   syncBlocking() { this.callbacks.onBlockingModalVisibilityChange(this.prompt || this.daily); }
   setThemeMode() {}
+  setRecovery() {}
   setStatus(message: string | null) { this.status = message; }
   setPromptPostLimitCap() {}
   setDailyLimitContext() {}
@@ -125,6 +127,7 @@ class FixtureElement {
   isContentEditable = false;
   parentElement: FixtureElement | null = null;
   classList = { contains: () => false };
+  toggleAttribute(name: string, enabled: boolean) { if (enabled) this.setAttribute(name, ""); else this.removeAttribute(name); }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   hasAttribute(name: string) { return this.attributes.has(name); }

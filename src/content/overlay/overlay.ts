@@ -149,6 +149,14 @@ export class OverlayController {
     this.render();
   }
 
+  private retry: (() => void) | null = null;
+
+  setRecovery(retry: (() => void) | null): void {
+    if (this.retry === retry) return;
+    this.retry = retry;
+    this.render();
+  }
+
   setStatus(message: string | null): void {
     this.state.status = message;
     this.render();
@@ -612,14 +620,24 @@ export class OverlayController {
   }
 
   private renderStatus(): HTMLElement | null {
-    if (!this.state.status) {
+    if (!this.state.status && !this.retry) {
       return null;
     }
 
     const status = document.createElement("aside");
     status.className = "fd-status";
     status.setAttribute("role", "status");
-    status.textContent = this.state.status;
+    if (this.retry) {
+      status.classList.add("fd-recovery");
+      status.textContent = "Waiting for a Home post we can identify. Your limits are still on.";
+      const button = document.createElement("button");
+      button.className = "fd-btn fd-btn-primary";
+      button.textContent = "Retry";
+      button.addEventListener("click", this.retry);
+      status.append(button);
+    } else {
+      status.textContent = this.state.status;
+    }
     return status;
   }
 

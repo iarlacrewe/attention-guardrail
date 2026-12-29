@@ -120,7 +120,7 @@ function card(status: string, fallback = false): CardFixture {
   return root;
 }
 function setupCards(cards: CardFixture[]): void {
-  vi.stubGlobal("document", { querySelectorAll: (selector: string) => cards.filter((item) => item.matches(selector)) });
+  vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: (selector: string) => cards.filter((item) => item.matches(selector)) });
   vi.stubGlobal("Element", CardFixture);
 }
 function asHandle(element: CardFixture) {
@@ -244,8 +244,15 @@ describe("X card enumeration, progress and action safety", () => {
     expect(adapter.getProgressKey(asHandle(unrelated))).toBe("3");
   });
 
+  it("does not charge conflicting status links of equal authority", () => {
+    const reply = card("2");
+    reply.links.push(new LinkFixture(reply, "https://x.com/alice/status/1"));
+    expect(new XAdapter().getProgressKey(asHandle(reply))).toBeNull();
+  });
+
   it("keeps the canonical status rather than guessing a root from link labels", () => {
     const reply = card("2");
+    reply.links = [new LinkFixture(reply, "https://x.com/alice/status/2", true)];
     const thread = new LinkFixture(reply, "https://x.com/alice/status/1");
     thread.textContent = "Show this thread";
     reply.links.push(thread);
