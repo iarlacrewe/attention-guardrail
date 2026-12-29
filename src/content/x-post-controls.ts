@@ -119,7 +119,7 @@ export function createXPostControls(
     button.append(document.createElement("span"));
     button.addEventListener("click", (event) => {
       event.stopPropagation();
-      if (event.isTrusted) run();
+      if (event.isTrusted && (name === "next" || card())) run();
     });
     row.append(button);
   }

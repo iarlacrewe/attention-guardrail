@@ -1,4 +1,4 @@
-import { COMPOSER_SELECTOR, detectHomeTab, homeTabs, HOME_TAB_SELECTOR, xPrimary } from "@/adapters/x-surface";
+import { COMPOSER_SELECTOR, detectHomeTab, homeTabs, HOME_TAB_SELECTOR, isXHomeSurfaceReady, xPrimary } from "@/adapters/x-surface";
 import { X_CARD_SELECTOR } from "@/adapters/x-dom";
 import { createHomeIcon, createSettingsIcon, readXIcon, replaceIcon } from "./x-icons";
 import { XReaderViewport, X_READER_STYLE } from "./x-reader";
@@ -210,10 +210,11 @@ export const X_HOME_STYLE = `
 `;
 
 export function hasXHomeNavigationMutation(records: MutationRecord[]): boolean {
+  const controls = HOME_TAB_SELECTOR + ", button, [role='button'], a[href]";
   const landmarks = `${HEADER_SELECTOR}, ${PROFILE_SELECTOR}, [${TABS_ATTR}], [role='tablist'], ${NEW_POSTS_SELECTOR}, [data-slot='xds-modal-surface']`;
   const isChrome = (node: Element) => !node.closest(`${X_CARD_SELECTOR}, [${NAV_ATTR}], [${ACTIONS_ATTR}]`) && (
     Boolean(node.closest(landmarks)) ||
-    Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.matches(HOME_TAB_SELECTOR))
+    Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.matches(controls))
   );
   return records.some((record) => {
     const target = record.target instanceof Element ? record.target : record.target.parentElement;
@@ -221,7 +222,7 @@ export function hasXHomeNavigationMutation(records: MutationRecord[]): boolean {
     return Array.from(record.addedNodes).some((node) => node instanceof Element &&
       !node.closest(`[${NAV_ATTR}], [${ACTIONS_ATTR}]`) &&
       (isChrome(node) || Boolean(node.querySelector(landmarks)) ||
-        Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.querySelector(HOME_TAB_SELECTOR))));
+        Boolean(node.closest(`[${PRIMARY_ATTR}]`) && node.querySelector(controls))));
   });
 }
 
@@ -291,6 +292,8 @@ function clearTabStrip(): void {
 }
 
 function syncHomeTabs(primary: Element): void {
+  // A remounted switcher can inherit our old strip's filtering before it has any allowed branches.
+  if (activeTabStrip && activeTabStrip.querySelectorAll(`[${TAB_ALLOWED_ATTR}]`).length !== 2) clearTabStrip();
   const candidates = homeTabs(primary);
   const forYouTabs = candidates.filter((tab) => detectHomeTab(tab) === "forYou");
   const followingTabs = candidates.filter((tab) => detectHomeTab(tab) === "following");
@@ -441,6 +444,10 @@ function getHomeChrome(primary: HTMLElement | null): HTMLElement[] {
   return [...tabs, ...(composer ? [composer] : controls)];
 }
 
+function currentHomeCard(): HTMLElement | null {
+  return homeCard?.isConnected && homeCard.hasAttribute("data-focusdeck-focused") && isXHomeSurfaceReady() ? homeCard : null;
+}
+
 export function clearXHomeActions(): void {
   postMenu?.dispose();
   postMenu = null;
@@ -458,10 +465,10 @@ export function syncXHomeActions(
   onStatus: (message: string) => void
 ): void {
   const primary = document.querySelector<HTMLElement>(`[${PRIMARY_ATTR}]`);
-  if (!primary || (!homeActions && !card)) return;
+  if (!primary) return;
 
   if (!homeActions) {
-    homeActions = createXPostControls(() => homeCard, (decision) => {
+    homeActions = createXPostControls(currentHomeCard, (decision) => {
       if (decision === "notInterested") postMenu?.close();
       onDecision(decision);
     }, onNext);
@@ -469,7 +476,7 @@ export function syncXHomeActions(
   }
   if (homeCard !== card) {
     postMenu?.dispose();
-    postMenu = card ? installXPostMenu(() => homeCard, onStatus) : null;
+    postMenu = card ? installXPostMenu(currentHomeCard, onStatus) : null;
   }
   homeCard = card;
   syncXPostControls(card, homeActions);

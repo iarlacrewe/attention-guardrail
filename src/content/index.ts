@@ -1051,7 +1051,8 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
     return;
   }
 
-  if ((phase === "active" || engine?.hasRoutePause()) && (!isXHomeSurfaceReady() || !view.focusedHandle)) {
+  const missingPost = !view.focusedHandle && !engine?.isAwaitingNext();
+  if ((phase === "active" || engine?.hasRoutePause()) && (!isXHomeSurfaceReady() || missingPost)) {
     recoverHome();
     return;
   }
