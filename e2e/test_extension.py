@@ -1031,6 +1031,19 @@ class ExtensionTest(unittest.TestCase):
         nav.get_by_role("link", name="Home", exact=True).click()
         expect(self.overlay.get_by_role("button", name="Start 10-post session")).to_be_visible()
 
+    def test_recovery_pauses_playing_video_and_restores_the_same_count(self):
+        self.start("?playing")
+        self.page.locator("#post-101").get_by_role("button", name="Play test video").click()
+        self.page.wait_for_function("window.testVideo && !testVideo.paused && testVideo.currentTime > 0")
+        self.page.evaluate("document.getElementById('feed-header').hidden = document.getElementById('composer').hidden = true")
+        expect(self.overlay.get_by_role("button", name="Retry")).to_be_visible()
+        expect(self.page.locator("#post-101")).to_be_hidden()
+        self.page.wait_for_function("testVideo.paused")
+        self.page.evaluate("document.getElementById('composer').hidden = false")
+        self.focused(101)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("1 / 20")
+        self.assertEqual(self.audit(), [])
+
     def test_advancing_stops_playing_video_after_next_like_and_not_interested(self):
         self.start("?playing")
         for post_id, action in enumerate(["Next", "Like", "Dislike"], start=101):

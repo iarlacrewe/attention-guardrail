@@ -846,12 +846,16 @@ async function retryHome(): Promise<void> {
   } else currentRetry?.();
 }
 
+function gateCard(card: HTMLElement): void {
+  const id = allowedCardIds.get(card);
+  if (id && card.hasAttribute("data-focusdeck-focused")) adapter?.pauseMedia?.({ id, element: card });
+  card.removeAttribute("data-focusdeck-focused");
+  card.setAttribute("data-focusdeck-hidden", "true");
+}
+
 function recoverHome(): void {
   clearXHomeActions();
-  document.querySelectorAll("[data-focusdeck-focused='true']").forEach((card) => {
-    card.removeAttribute("data-focusdeck-focused");
-    card.setAttribute("data-focusdeck-hidden", "true");
-  });
+  document.querySelectorAll<HTMLElement>("[data-focusdeck-focused='true']").forEach(gateCard);
   ensureOverlay().setRecovery(retryHome);
 }
 
@@ -900,8 +904,7 @@ function ensureFeedMutationObserver(): void {
           card.setAttribute("data-focusdeck-post-limit-blocked", "true");
           (card as HTMLElement & { inert?: boolean }).inert = true;
         } else {
-          card.removeAttribute("data-focusdeck-focused");
-          card.setAttribute("data-focusdeck-hidden", "true");
+          gateCard(card);
           if (feedLocked || !engine) card.setAttribute("data-focusdeck-locked", "true");
         }
       }
