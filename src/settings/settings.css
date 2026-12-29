@@ -455,6 +455,7 @@ label.row {
   background: var(--accent);
 }
 
+.activity-actions,
 .savebar-actions {
   display: flex;
   gap: 8px;
@@ -525,6 +526,7 @@ label.row {
     bottom: 8px;
   }
 
+  .activity-actions .btn,
   .savebar-actions .btn {
     flex: 1;
   }

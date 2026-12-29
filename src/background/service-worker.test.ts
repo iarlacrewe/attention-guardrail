@@ -91,6 +91,11 @@ describe("background service worker site settings messaging", () => {
     mocks.updateSiteSettings.mockClear();
   });
 
+  it("restricts activity export to the settings page", async () => {
+    const response = await mocks.state.messageListener?.({ type: "guardrail:export-activity" }, { tab: { id: 1 } });
+    expect(response).toEqual({ ok: false, error: "Open settings to manage activity history." });
+  });
+
   it("returns stored site settings", async () => {
     const listener = mocks.state.messageListener;
     expect(listener).toBeTypeOf("function");

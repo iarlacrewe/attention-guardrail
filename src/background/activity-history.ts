@@ -5,6 +5,8 @@ import {
 import { browserApi } from "@/shared/browser-polyfill";
 import { STORAGE_KEYS } from "@/shared/constants";
 import { BLOCKED_PAGE_PATH, normalizeDomain } from "@/shared/domains";
+import { timelineStore } from "./timeline-store";
+import { expireTimeline, readTimeline, recordTimeline, type Segment } from "./timeline";
 import { listBlockedSites } from "./block-list";
 
 const SESSION_KEY = "guardrail:activity-session";
@@ -79,7 +81,7 @@ async function activeSite(): Promise<{ id: number; domain: string } | undefined>
   return domain ? { id: tab.id, domain } : undefined;
 }
 
-function closeTimeSegment(state: ActivityHistory, at: number): void {
+function closeTimeSegment(state: ActivityHistory, at: number): Segment | undefined {
   const { activeSince: since, activeDomain: domain } = state;
   // An old checkpoint may span suspend or OS clock changes.
   if (!domain || since === undefined || at <= since || at - since > MAX_CHECKPOINT_GAP_MS) return;
@@ -88,6 +90,7 @@ function closeTimeSegment(state: ActivityHistory, at: number): void {
     const visits = state.visits ??= {};
     visits[state.activeTabId] = (visits[state.activeTabId] ?? 0) + at - since;
   }
+  return { domain, start: since, end: at };
 }
 
 // Chrome can skip the first focus loss if the worker starts with a window already focused.
@@ -115,7 +118,7 @@ function refresh(allowActive = true, endedTabId?: number, removed = false): void
     const nextSince = next ? at : undefined;
     if (state.activeSince === nextSince && state.activeTabId === next?.id &&
         state.activeDomain === next?.domain && endedTabId === undefined) return;
-    closeTimeSegment(state, at);
+    const segment = closeTimeSegment(state, at);
     state.activeSince = nextSince;
     state.activeTabId = next?.id;
     state.activeDomain = next?.domain;
@@ -124,6 +127,7 @@ function refresh(allowActive = true, endedTabId?: number, removed = false): void
       if (removed && state.blockedDocuments) delete state.blockedDocuments[endedTabId];
     }
     await saveHistory(state);
+    if (segment) await recordTimeline(segment);
   }).catch(() => undefined);
 }
 
@@ -162,8 +166,15 @@ export function installActivityTracking(): void {
       }).catch(() => undefined);
     }
   });
+  const prune = () => void serialize(() => expireTimeline(Date.now())).catch(() => undefined);
+  let today = new Date(Date.now()).toDateString();
+  prune();
   browserApi.alarms.onAlarm.addListener(({ name }) => {
-    if (name === CHECKPOINT_ALARM) refresh();
+    if (name !== CHECKPOINT_ALARM) return;
+    refresh();
+    const day = new Date(Date.now()).toDateString();
+    if (day !== today) prune();
+    today = day;
   });
 
   void ensureAlarm().catch(() => undefined);
@@ -194,11 +205,25 @@ export function recordBlockedPage(sender: BlockedPageSender): Promise<void> {
   });
 }
 
+function sortedRows(state: ActivityHistory): ActivityRow[] {
+  return Object.values(state.rows).sort((a, b) => activityStart(a) - activityStart(b) || a.domain.localeCompare(b.domain));
+}
+
+export function exportActivity() {
+  return serialize(async () => {
+    const state = await readHistory();
+    const now = Date.now();
+    const current = closeTimeSegment(state, now);
+    const timeline = await readTimeline(now, current);
+    return { version: 1, exportedAt: new Date(now).toISOString(), activity: sortedRows(state), timeline };
+  });
+}
+
 export function readActivityHistory(): Promise<ActivityRow[]> {
   return serialize(async () => {
     const state = await readHistory();
     closeTimeSegment(state, Date.now());
-    return Object.values(state.rows).sort((a, b) => activityStart(b) - activityStart(a) || a.domain.localeCompare(b.domain));
+    return sortedRows(state);
   });
 }
 
@@ -222,6 +247,7 @@ export function clearActivityHistory(): Promise<void> {
   const at = Date.now();
   return serialize(async () => {
     const state = await readHistory();
+    await timelineStore.clear();
     await saveHistory({
       ...state,
       rows: {},

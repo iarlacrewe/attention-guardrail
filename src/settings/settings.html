@@ -116,8 +116,11 @@
           <h2 id="activityHeading">Browsing activity</h2>
           <div class="group activity-group">
             <div class="row activity-intro">
-              <p class="hint">Totals across recorded days by local time. Clear history removes all screen time and blocked visits.</p>
-              <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
+              <p class="hint">Export screen time, blocked visits and a 90‑day timeline. Clear history removes all three from this browser.</p>
+              <div class="activity-actions">
+                <button id="exportActivity" type="button" class="btn btn-quiet btn-small" disabled>Export JSON</button>
+                <button id="clearActivity" type="button" class="btn btn-quiet btn-small" disabled>Clear history</button>
+              </div>
             </div>
             <div id="activityCharts" class="activity-charts" hidden></div>
             <p id="activityStatus" class="block-status" role="status"></p>

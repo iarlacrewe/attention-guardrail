@@ -1,5 +1,5 @@
 import { claimSession, clearAllSessions, clearOwnedSession, saveSession, updateView, resetDailyUsage, invalidateSessionOwner } from "./session-store";
-import { clearActivityHistory, installActivityTracking, readActivityHistory, readXUsage, recordBlockedPage } from "./activity-history";
+import { clearActivityHistory, exportActivity, installActivityTracking, readActivityHistory, readXUsage, recordBlockedPage } from "./activity-history";
 import { changeBlockedSite, enforceTabBlock, listBlockedSites } from "./block-list";
 import { DEFAULT_SESSION_CONFIG } from "@/shared/constants";
 import { browserApi } from "@/shared/browser-polyfill";
@@ -132,14 +132,16 @@ browserApi.runtime.onMessage.addListener((rawMessage: unknown, sender: { url?: s
       .then(() => ({ ok: true }))
       .catch(() => ({ ok: false, error: "Could not record the blocked visit." }));
   }
-  if (message.type === "guardrail:get-activity" || message.type === "guardrail:clear-activity") {
+  if (message.type === "guardrail:get-activity" || message.type === "guardrail:export-activity" || message.type === "guardrail:clear-activity") {
     if (sender.url !== browserApi.runtime.getURL("settings/settings.html")) {
       return { ok: false, error: "Open settings to manage activity history." };
     }
-    const operation: Promise<unknown> = message.type === "guardrail:get-activity"
-      ? readActivityHistory()
-      : clearActivityHistory();
-    return operation.then((data) => ({ ok: true, data }))
+    const actions = {
+      "guardrail:get-activity": readActivityHistory,
+      "guardrail:export-activity": exportActivity,
+      "guardrail:clear-activity": clearActivityHistory
+    };
+    return actions[message.type]().then((data) => ({ ok: true, data }))
       .catch(() => ({ ok: false, error: "Could not manage activity history." }));
   }
   if (message.type === "guardrail:list-blocks" || message.type === "guardrail:add-block" || message.type === "guardrail:remove-block") {
