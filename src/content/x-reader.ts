@@ -42,6 +42,10 @@ export const X_READER_STYLE = `
     overscroll-behavior-y: contain;
     scroll-padding-block: .5rem;
   }
+  [${READER_ATTR}] [data-focusdeck-focused] {
+    box-shadow: inset 3px 0 var(--guardrail-native-ink, CanvasText);
+    background-color: color-mix(in srgb, var(--guardrail-native-ink, CanvasText) 5%, transparent);
+  }
   [${READER_ATTR}]:focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px; }
   [${ACTIONS_ATTR}] {
     box-sizing: border-box;
@@ -64,6 +68,8 @@ export class XReaderViewport {
   private addedTabStop = false;
   private identity: string | null = null;
   private readOffset = 0;
+  private restoreOffset = false;
+  private initialMember: HTMLElement | null = null;
   private timeline: HTMLElement | null = null;
   private shortAnchor: number | null = null;
 
@@ -80,7 +86,7 @@ export class XReaderViewport {
     window.addEventListener("scroll", this.schedule, { passive: true, capture: true });
   }
 
-  render(column: HTMLElement, card: HTMLElement | null, identity: string, header: HTMLElement[]): void {
+  render(column: HTMLElement, card: HTMLElement | null, identity: string, header: HTMLElement[], member: HTMLElement | null = null): void {
     const carrier = card ? findCarrier(card, column) : null;
     const newPost = identity !== this.identity;
     const cardChanged = newPost || this.card !== card || this.carrier !== carrier;
@@ -90,6 +96,8 @@ export class XReaderViewport {
       this.saveReadOffset();
       this.releaseCard();
       if (newPost) this.readOffset = 0;
+      this.initialMember = newPost ? member : null;
+      this.restoreOffset = Boolean(card);
       this.identity = identity;
       this.card = card;
       this.carrier = carrier;
@@ -117,7 +125,6 @@ export class XReaderViewport {
       }
     }
     this.layout();
-    if (cardChanged && card) card.scrollTop = this.readOffset;
   }
 
   private followTimeline(card: HTMLElement): void {
@@ -178,7 +185,7 @@ export class XReaderViewport {
     const scrollY = document.scrollingElement?.scrollTop ?? 0;
     const bounds = this.column.getBoundingClientRect();
     const usage = this.column.querySelector<HTMLElement>("[data-guardrail-usage]");
-    const topInset = usage && getComputedStyle(usage).position === "sticky" ? usage.getBoundingClientRect().bottom : 0;
+    const topInset = usage && getComputedStyle(usage).position === "sticky" ? usage.getBoundingClientRect().bottom : -scrollY;
     let bottom = Math.max(topInset, bounds.top);
     for (const node of this.header) {
       if (!node.isConnected) continue;
@@ -213,6 +220,14 @@ export class XReaderViewport {
     let footerTop = top;
     if (card && carrier && card.isConnected) {
       setPixels(card, HEIGHT, Math.max(MIN_BODY_HEIGHT, viewportHeight - (top + scrollY) - footerHeight - GAP));
+      if (this.restoreOffset) {
+        this.restoreOffset = false;
+        if (this.initialMember) {
+          this.readOffset = card.scrollTop + this.initialMember.getBoundingClientRect().top - card.getBoundingClientRect().top;
+          this.initialMember = null;
+        }
+        card.scrollTop = this.readOffset;
+      }
       const offset = Number.parseFloat(carrier.style.getPropertyValue(SHIFT)) || 0;
       setPixels(carrier, SHIFT, offset + top - card.getBoundingClientRect().top);
       footerTop = card.getBoundingClientRect().bottom;

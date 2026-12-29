@@ -58,6 +58,7 @@ export class DeckEngine {
   private dailyUsage: DailyUsage;
   private dailyLimits: DailyLimitsConfig;
   private focusedHandle: PostHandle | null = null;
+  private readonly presentedMembers = new Set<string>();
   private readonly listeners = new Set<StateListener>();
   private observerCleanup: (() => void) | null = null;
   private scrollRafId = 0;
@@ -72,7 +73,7 @@ export class DeckEngine {
   private ownershipReconciliation: Promise<boolean> | null = null;
   private decisionInFlight = false;
   private loadingNext = false;
-  private acceptedDecision: { postId: string; earlierIds: Set<string>; result: ActionResult } | null = null;
+  private acceptedDecision: { postId: string; earlierIds: Set<string>; result: ActionResult; replyId?: string } | null = null;
 
   constructor(
     private readonly adapter: Adapter,
@@ -136,7 +137,12 @@ export class DeckEngine {
   getPresentedProgressKeys(): string[] {
     if (!this.state || !this.focusedHandle) return [];
     const pending = this.state.snapshot.pendingPresentations ?? [];
-    return this.state.snapshot.stats.viewedPostIds.filter((key) => !pending.some((view) => view.progressKey === key));
+    const keys = this.state.snapshot.stats.viewedPostIds.filter((key) => !pending.some((view) => view.progressKey === key));
+    return [...keys, ...this.presentedMembers];
+  }
+
+  hasPresentedMember(id: string): boolean {
+    return this.presentedMembers.has(id);
   }
 
   getFocusedPostId(): string | null {
@@ -265,6 +271,7 @@ export class DeckEngine {
     this.clearFocusMarkers();
     this.state = null;
     this.focusedHandle = null;
+    this.presentedMembers.clear();
     this.acceptedDecision = null;
     await this.pendingFocus;
     for (const view of this.unsettledViews.values()) await this.releaseView(view);
@@ -405,7 +412,8 @@ export class DeckEngine {
     const center = window.innerHeight / 2;
     let best: { handle: PostHandle; score: number; left: number } | null = null;
     for (const handle of handles) {
-      const rect = handle.element.getBoundingClientRect();
+      if (handle.conversation && handle.conversation.ids[0] !== handle.id) continue;
+      const rect = (handle.conversation?.element ?? handle.element).getBoundingClientRect();
       if (rect.bottom <= 0 || rect.top >= window.innerHeight || rect.height <= 20 || !this.getProgressKey(handle)) continue;
       // While reading a tall post its midpoint can be far offscreen even though it fills the viewport.
       if (!fromTop && rect.top <= center && rect.bottom > center) return handle;
@@ -527,7 +535,7 @@ export class DeckEngine {
     try {
       if (this.acceptedDecision?.postId !== postId) {
         const before = this.adapter.getFeedItems();
-        const currentIndex = before.findIndex((item) => item.id === postId);
+        const currentIndex = before.findIndex((item) => item.id === postId && item.element === this.focusedHandle?.element);
         if (currentIndex < 0) {
           return { ok: false, message: "This post is out of view. Scroll back to send feedback." };
         }
@@ -536,10 +544,21 @@ export class DeckEngine {
         if (this.state !== state || this.generation !== generation || this.getFocusedPostId() !== postId ||
             this.callbacks.canCountProgress?.() === false) return null;
         const earlierIds = new Set(before.slice(0, currentIndex).map((item) => item.id));
-        this.acceptedDecision = { postId, earlierIds, result };
+        const current = before[currentIndex];
+        const reply = before[currentIndex + 1];
+        const replyId = current.conversation && current.conversation === reply?.conversation &&
+          this.presentedMembers.has(reply.id) ? reply.id : undefined;
+        this.acceptedDecision = { postId, earlierIds, result, replyId };
       }
 
-      const { earlierIds, result } = this.acceptedDecision;
+      const { earlierIds, result, replyId } = this.acceptedDecision;
+      if (replyId) {
+        const reply = this.findHandleById(replyId);
+        if (reply && this.focusedHandle && this.getProgressKey(reply) === this.getProgressKey(this.focusedHandle)) {
+          if (await this.applyFocusedHandle(reply, "navigate")) return result;
+          return null;
+        }
+      }
       this.checkDailyLimits(true);
       this.checkSessionLimit(true);
       if (state.snapshot.phase !== "active") return { ok: true, message: "Post limit reached." };
@@ -649,6 +668,7 @@ export class DeckEngine {
         this.adapter.pauseMedia?.(this.focusedHandle);
       }
       this.focusedHandle = handle;
+      for (const id of handle.conversation?.ids ?? []) this.presentedMembers.add(id);
       if (this.acceptedDecision?.postId !== handle.id) this.acceptedDecision = null;
       state.snapshot.focusedPostId = handle.id;
       state.snapshot.updatedAt = Date.now();

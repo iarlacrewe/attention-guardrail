@@ -372,6 +372,17 @@
   const firstPost = freshHome ? Number(freshHome) : 101;
   if (freshHome) sessionStorage.setItem('nextHomeFirstId', String(firstPost + 100));
   for (let i = 0; i < count; i++) insertPost(firstPost + i);
+  if (query.has('conversation')) {
+    const row = document.createElement('li');
+    row.dataset.index = '0';
+    row.style.listStyle = 'none';
+    const group = document.createElement('div');
+    main.prepend(row);
+    row.append(group);
+    for (const id of query.has('three') ? [101, 102, 103] : [101, 102]) {
+      group.append(document.getElementById('post-' + id));
+    }
+  }
   if (query.has('grokPromotion')) {
     const label = query.has('spanish') ? 'Prueba en Grok Bot' : 'Try Grok Bot';
     document.querySelector('#post-101 [data-testid="tweetText"]').textContent = label;

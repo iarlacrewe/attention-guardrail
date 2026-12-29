@@ -119,7 +119,20 @@ def check_next(page):
     assert controls.get_by_role("button").evaluate_all("els => els.map(el => el.getAttribute('aria-label'))") == labels, "Post actions are in the wrong order"
     for label in labels:
         expect(controls.get_by_role("button", name=label, exact=True)).to_be_in_viewport()
-    controls.get_by_role("button", name="Next", exact=True).click()
+    advance = controls.get_by_role("button", name="Next", exact=True)
+    remaining = post.evaluate("""el => {
+        const reader = el.closest('[data-guardrail-reader]');
+        return reader ? [...reader.querySelectorAll('[data-guardrail-companion]')]
+          .filter(other => el.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING)
+          .map(other => other.getAttribute('data-focusdeck-id')) : [];
+    }""")
+    for identity in remaining:
+        advance.click()
+        expect(post).to_have_attribute("data-focusdeck-id", identity)
+        expect(post).to_be_in_viewport()
+        expect(metric).to_have_text(re.compile(rf"^{current}\s*/"))
+        expect(daily).to_have_text(re.compile(rf"^{daily_before}\s*/"))
+    advance.click()
     expect(metric).to_have_text(re.compile(rf"^{current + 1}\s*/"))
     expect(daily).to_have_text(re.compile(rf"^{daily_before + 1}\s*/"))
     after = post.evaluate("(el) => el.getAttribute('data-href') || el.querySelector('a[href*=\"/status/\"]')?.href")

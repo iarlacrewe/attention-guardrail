@@ -8,6 +8,8 @@ Aire helps you reduce distractions while browsing. It gives X Home a one-post-at
 | **Dislike** | Send X’s Not interested feedback and advance |
 | **Next** | Advance without feedback |
 
+When X connects posts in a conversation, they appear together and count as one post. The highlight and **Post 1 of 2** label show which post the controls affect. Like, Dislike or use Next on each in order before moving on.
+
 The post’s action row is ordered Repost, Bookmark, Like, Dislike, Next. The posting time and available view count sit above the row. Open the post’s three-dot menu for Share. Wheel and trackpad input leave the feed on the same post. A post taller than the viewport can be read by scrolling inside the post. If X is still loading another post, use **Next** to try again.
 
 Supported signed-in X pages keep Home, Search, Settings and Profile in the sidebar. Search opens X’s native Explore page and search field. Direct links to profiles, posts/media, search, settings, the composer and display controls remain available. Other app sections redirect to Home. Login and account-recovery flows stay native.

@@ -436,7 +436,7 @@ export class OverlayController {
     const copy = document.createElement("p");
     copy.id = "fd-prompt-body";
     copy.className = "fd-modal-body";
-    copy.textContent = "You'll see one post at a time. The feed locks again when you reach your number.";
+    copy.textContent = "Connected replies count as one post. The feed locks again when you reach your number.";
 
     const choices = document.createElement("div");
     choices.className = "fd-choices";
