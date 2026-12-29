@@ -96,6 +96,7 @@ function scoreXPermalinkCandidate(candidate: XPermalinkCandidate): number {
 
 export function resolveBestXPermalink(candidates: XPermalinkCandidate[]): string | undefined {
   let best: { score: number; url: string } | null = null;
+  let conflict = false;
 
   for (const candidate of candidates) {
     const score = scoreXPermalinkCandidate(candidate);
@@ -106,10 +107,13 @@ export function resolveBestXPermalink(candidates: XPermalinkCandidate[]): string
     const normalized = normalizeXStatusPermalink(candidate.url) ?? candidate.url;
     if (!best || score > best.score) {
       best = { score, url: normalized };
+      conflict = false;
+    } else if (score === best.score && getStatusIdFromUrl(normalized) !== getStatusIdFromUrl(best.url)) {
+      conflict = true;
     }
   }
 
-  return best?.url;
+  return conflict ? undefined : best?.url;
 }
 
 function normalizeImageUrl(url: string): string {
@@ -195,6 +199,7 @@ function collectPermalinkLinkCandidates(scope: ParentNode, tweetRoot?: HTMLEleme
   if (!preferPrimary || !tweetRoot) return links;
   // While a card hydrates, links to other posts can appear before its own timestamp.
   return links.filter((link) => {
+    if (link.closest("[hidden], [aria-hidden='true'], [data-slot='embedded-tweet-frame'], [data-slot='tweet-text']")) return false;
     const embed = link.closest("[data-testid='tweetText'], [data-testid='quoteTweet'], [data-testid='card.wrapper'], div[role='link']");
     return !embed || !tweetRoot.contains(embed);
   });
@@ -813,10 +818,10 @@ function waitForMenuItem(existing: Set<HTMLElement>, timeoutMs = 1200): Promise<
 
   return new Promise((resolve) => {
     const tick = () => {
-      const found = findFeedbackItems().find((item) => !existing.has(item));
+      const found = findFeedbackItems().filter((item) => !existing.has(item));
 
-      if (found) {
-        resolve(found);
+      if (found.length === 1) {
+        resolve(found[0]);
         return;
       }
 
@@ -833,17 +838,11 @@ function waitForMenuItem(existing: Set<HTMLElement>, timeoutMs = 1200): Promise<
 }
 
 export function findPostMenuButton(root: HTMLElement): HTMLElement | null {
-  const legacy = getScopedElements<HTMLElement>(root, "button[data-testid='caret']", root)
-    .find((button) => !isInsideSecondary(root, button));
-  if (legacy) {
-    return legacy;
-  }
-
-  // Repost and Share open menus too, but they sit in the action row; the post menu is in the header.
-  const header = (button: HTMLElement) => !isInsideSecondary(root, button) &&
-    !button.closest("[role='group'], [data-engagement-action]");
-  return getScopedElements<HTMLElement>(root, "button[aria-label*='More' i], button[aria-label*='Más' i]", root).find(header) ??
-    getScopedElements<HTMLElement>(root, "button[aria-haspopup='menu']", root).find(header) ?? null;
+  const buttons = getScopedElements<HTMLElement>(root, "button", root).filter((button) =>
+    !isInsideSecondary(root, button) && !button.closest("[hidden], [aria-hidden='true'], [role='group'], [data-engagement-action]") &&
+    (button.dataset.testid === "caret" || button.dataset.slot === "post-menu-trigger" ||
+      /^(More|Más)$/i.test(button.getAttribute("aria-label") ?? "")));
+  return buttons.length === 1 ? buttons[0] : null;
 }
 
 function isExternalCandidate(url: string): boolean {
@@ -1058,14 +1057,16 @@ export class XAdapter implements Adapter {
   }
 
   getFeedItems(): PostHandle[] {
-    const sourceNodes = [...document.querySelectorAll<HTMLElement>(X_CARD_SELECTOR)];
+    const primary = document.querySelector("[data-focusdeck-home-primary]");
+    const sourceNodes = [...(primary ?? document).querySelectorAll<HTMLElement>(X_CARD_SELECTOR)];
 
     const nodes = sourceNodes.filter((element) => {
       if (element.closest(QUOTE_SELECTOR) || element.parentElement?.closest(X_CARD_SELECTOR)) {
         return false;
       }
 
-      if (!element.closest("[data-testid='primaryColumn'], main")) {
+      if (!element.closest("[data-testid='primaryColumn'], main, [role='main']") ||
+          element.closest("aside, [role='dialog'], [hidden], [aria-hidden='true']")) {
         return false;
       }
 
@@ -1157,13 +1158,15 @@ export class XAdapter implements Adapter {
 
   private likeControl(handle: PostHandle): { liked: boolean; like?: HTMLButtonElement } {
     const buttons = getScopedElements<HTMLButtonElement>(handle.element, "button", handle.element)
-      .filter((button) => !isInsideSecondary(handle.element, button));
-    const unlike = buttons.find((button) => button.dataset.testid === "unlike" ||
+      .filter((button) => !isInsideSecondary(handle.element, button) && !button.closest("[hidden], [aria-hidden='true']"));
+    const unlike = buttons.filter((button) => button.dataset.testid === "unlike" ||
       /(?:^|\.\s*)Unlike$/i.test(button.getAttribute("aria-label") ?? ""));
-    const like = buttons.find((button) => button.dataset.testid === "like" ||
+    const like = buttons.filter((button) => button.dataset.testid === "like" ||
       button.closest("[data-engagement-action='like']") ||
       /(?:^|\.\s*)Like$/i.test(button.getAttribute("aria-label") ?? ""));
-    return { liked: Boolean(unlike || like?.getAttribute("aria-pressed") === "true"), like };
+    const targets = new Set([...unlike, ...like]);
+    if (targets.size !== 1) return { liked: false };
+    return { liked: unlike.length === 1 || like[0]?.getAttribute("aria-pressed") === "true", like: like[0] };
   }
 
   async like(handle: PostHandle): Promise<ActionResult> {
@@ -1190,7 +1193,7 @@ export class XAdapter implements Adapter {
 
   bookmark(handle: PostHandle): ActionResult {
     const buttons = getScopedElements<HTMLElement>(handle.element, "button", handle.element)
-      .filter((button) => !isInsideSecondary(handle.element, button));
+      .filter((button) => !isInsideSecondary(handle.element, button) && !button.closest("[hidden], [aria-hidden='true']"));
     // The frame's bookmark control is a toggle whose pressed state, not its label, says the post is saved.
     const isToggle = (button: HTMLElement) => Boolean(button.closest("[data-engagement-action='bookmark']"));
     const isRemoval = (button: HTMLElement) => /^(removeBookmark|unbookmark)$/i.test(button.dataset.testid ?? "") ||
@@ -1199,10 +1202,9 @@ export class XAdapter implements Adapter {
     if (buttons.some(isRemoval)) {
       return { ok: true, message: "Post already bookmarked." };
     }
-    const bookmarkButton =
-      buttons.find((button) => button.dataset.testid === "bookmark") ??
-      buttons.find(isToggle) ??
-      buttons.find((button) => !isRemoval(button) && /bookmark/i.test(button.getAttribute("aria-label") ?? ""));
+    const candidates = buttons.filter((button) => button.dataset.testid === "bookmark" || isToggle(button) ||
+      /^(?:[\d,.]+ bookmarks?\. )?Bookmark$/i.test(button.getAttribute("aria-label") ?? ""));
+    const bookmarkButton = candidates.length === 1 ? candidates[0] : null;
 
     if (!bookmarkButton) {
       return { ok: false, message: this.assistMissingBookmark(handle) };
@@ -1311,4 +1313,20 @@ export class XAdapter implements Adapter {
 
     return "Action not found. The X interface may have changed.";
   }
+}
+
+const NATIVE = {
+  repost: "[data-testid='retweet'], [data-testid='unretweet'], :is([data-engagement-action='retweet'], [data-engagement-action='repost']) button, button:is([data-engagement-action='retweet'], [data-engagement-action='repost'])",
+  like: "[data-testid='like'], [data-testid='unlike'], [data-engagement-action='like'] button, button[data-engagement-action='like']",
+  bookmark: "[data-testid='bookmark'], [data-testid='removeBookmark'], [data-testid='unbookmark'], [data-engagement-action='bookmark'] button, button[data-engagement-action='bookmark']",
+  share: "[data-testid='share'], button[data-engagement-action='share'], [data-engagement-action='share'] button",
+  views: "a[href$='/analytics'], a[href*='/analytics?'], [data-testid='tweetViewCount'], [data-engagement-action='view'], [data-engagement-action='views']"
+};
+type NativeControl = keyof typeof NATIVE;
+
+export function nativeControl(card: HTMLElement | null, action: NativeControl): HTMLElement | undefined {
+  if (!card) return;
+  const targets = Array.from(card.querySelectorAll<HTMLElement>(NATIVE[action])).filter((node) =>
+    belongsToTweet(node, card) && !isInsideSecondary(card, node) && !node.closest("[hidden], [aria-hidden='true']"));
+  return targets.length === 1 ? targets[0] : undefined;
 }

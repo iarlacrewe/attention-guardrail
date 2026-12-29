@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import {
   detectHomeTab,
@@ -9,37 +10,18 @@ import {
 } from "@/content/following-bypass";
 import type { SiteSettings } from "@/types/messages";
 
-type FakeTab = {
-  textContent: string;
-  getAttribute(name: string): string | null;
-};
-
 function buildRoot(selectedLabels: string[]): ParentNode {
-  const tabs: FakeTab[] = [
-    {
-      textContent: "For you",
-      getAttribute: (name: string) => (name === "aria-label" ? "For you" : null)
-    },
-    {
-      textContent: "Following",
-      getAttribute: (name: string) => (name === "aria-label" ? "Following" : null)
-    }
-  ].map((tab) => ({
-    ...tab,
-    getAttribute: (name: string) => {
-      if (name === "aria-label") {
-        return tab.textContent;
-      }
-      if (name === "aria-selected") {
-        return selectedLabels.includes(tab.textContent) ? "true" : "false";
-      }
-      return null;
-    }
-  }));
-
-  return {
-    querySelectorAll: () => tabs.filter((tab) => tab.getAttribute("aria-selected") === "true")
-  } as unknown as ParentNode;
+  const root = document.createElement("div");
+  for (const label of ["For you", "Following"]) {
+    const tab = document.createElement("button");
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(selectedLabels.includes(label)));
+    tab.textContent = label;
+    tab.getClientRects = () => [new DOMRect()] as unknown as DOMRectList;
+    root.append(tab);
+  }
+  document.body.replaceChildren(root);
+  return root;
 }
 
 const ENABLED_SETTINGS: SiteSettings = {
@@ -66,6 +48,16 @@ describe("Following bypass helpers", () => {
 
     expect(detectSelectedHomeTimeline(root)).toBe("following");
     expect(isFollowingBypassActive(ENABLED_SETTINGS, true, root)).toBe(true);
+  });
+
+  it("ignores hidden matches and requires positive selection in the Home switcher", () => {
+    const root = buildRoot(["Following"]);
+    const selected = root.querySelector<HTMLElement>("[aria-selected=true]")!;
+    selected.hidden = true;
+    expect(isFollowingBypassActive(ENABLED_SETTINGS, true, root)).toBe(false);
+    selected.hidden = false;
+    root.querySelector("[aria-selected=false]")!.remove();
+    expect(isFollowingBypassActive(ENABLED_SETTINGS, true, root)).toBe(false);
   });
 
   it("does not activate when For you is selected", () => {

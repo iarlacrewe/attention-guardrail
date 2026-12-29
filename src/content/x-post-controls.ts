@@ -1,4 +1,4 @@
-import { findPostMenuButton, isXFeedbackMenuItem, resolveCardPermalink } from "@/adapters/x-adapter";
+import { findPostMenuButton, nativeControl, isXFeedbackMenuItem, resolveCardPermalink } from "@/adapters/x-adapter";
 import { X_CARD_SELECTOR, X_QUOTE_SELECTOR } from "@/adapters/x-dom";
 import { createDislikeIcon, createNextIcon, readXIcon, replaceIcon } from "./x-icons";
 import type { PostDecision } from "@/types/adapter";
@@ -9,15 +9,6 @@ const METADATA_ATTR = "data-guardrail-post-metadata";
 const SHARE_ATTR = "data-guardrail-share-item";
 const REPLACED_ATTR = "data-guardrail-replaced-menu-item";
 const MENU_SELECTOR = "[role='menu'], [data-testid='Dropdown'], [data-slot='xds-menu-content']";
-const NATIVE = {
-  repost: "[data-testid='retweet'], [data-testid='unretweet'], :is([data-engagement-action='retweet'], [data-engagement-action='repost']) button, button:is([data-engagement-action='retweet'], [data-engagement-action='repost'])",
-  like: "[data-testid='like'], [data-testid='unlike'], [data-engagement-action='like'] button, button[data-engagement-action='like']",
-  bookmark: "[data-testid='bookmark'], [data-testid='removeBookmark'], [data-testid='unbookmark'], [data-engagement-action='bookmark'] button, button[data-engagement-action='bookmark']",
-  share: "[data-testid='share'], button[data-engagement-action='share'], [data-engagement-action='share'] button",
-  views: "a[href$='/analytics'], a[href*='/analytics?'], [data-testid='tweetViewCount'], [data-engagement-action='view'], [data-engagement-action='views']"
-};
-type NativeControl = keyof typeof NATIVE;
-
 const numberPattern = String.raw`\p{N}+(?:[.,\p{Zs}]\p{N}+)*(?:\p{Zs}?(?:mil\b|mio\b|[kmb]\b))?`;
 const countPattern = new RegExp(numberPattern, "iu");
 const viewsPattern = new RegExp(`(${numberPattern})\\s+(?:views|visualizaciones|vistas)\\b`, "iu");
@@ -25,11 +16,6 @@ const TWITTER_ID_EPOCH = 1288834974657; // Twitter's original Snowflake generato
 
 function isFromCard(element: Element, card: HTMLElement): boolean {
   return element.closest(X_CARD_SELECTOR) === card && !element.closest(X_QUOTE_SELECTOR);
-}
-
-function nativeControl(card: HTMLElement | null, action: NativeControl): HTMLElement | undefined {
-  if (!card) return;
-  return Array.from(card.querySelectorAll<HTMLElement>(NATIVE[action])).find((node) => isFromCard(node, card));
 }
 
 function nativeCount(source?: HTMLElement): string {

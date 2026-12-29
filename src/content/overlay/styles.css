@@ -526,3 +526,11 @@ input {
     transition: none;
   }
 }
+
+.fd-status.fd-recovery {
+  top: 42%;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  pointer-events: auto;
+}

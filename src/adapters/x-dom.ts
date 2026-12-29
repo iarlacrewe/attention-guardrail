@@ -1,10 +1,10 @@
 // X's rebuilt web client (late 2026) has no data-testid hooks. Each post is a clickable frame holding its permalink.
 export const X_FRAME_CARD_SELECTOR = ":is([role='article'], [role='link'])[data-href*='/status/']";
-const X_LEGACY_CARD_SELECTOR = "article[data-testid='tweet'], article[role='article']";
+const X_LEGACY_CARD_SELECTOR = "article:not([data-href] article), [role='article']:not([data-href] [role='article'])";
 export const X_CARD_SELECTOR = `${X_FRAME_CARD_SELECTOR}, ${X_LEGACY_CARD_SELECTOR}`;
 export const X_QUOTE_SELECTOR = "[data-testid='quoteTweet'], [data-slot='embedded-tweet-frame']";
-export const X_FEED_MUTATION_ATTRIBUTES = ["aria-selected", "aria-pressed", "aria-current", "data-state", "data-pinned-timeline", "hidden", "role", "href", "data-href", "datetime", "data-testid", "aria-label"];
-const FEED_STRUCTURE_SELECTOR = `${X_CARD_SELECTOR}, [data-testid='cellInnerDiv'], [data-testid='placementTracking'], main li[data-index], [data-testid='primaryColumn'], main, [role='tab']`;
+export const X_FEED_MUTATION_ATTRIBUTES = ["aria-selected", "aria-pressed", "aria-current", "data-state", "data-pinned-timeline", "hidden", "aria-hidden", "data-slot", "data-engagement-action", "role", "href", "data-href", "datetime", "data-testid", "aria-label"];
+const FEED_STRUCTURE_SELECTOR = `${X_CARD_SELECTOR}, [data-testid='cellInnerDiv'], [data-testid='placementTracking'], main li[data-index], [data-testid='primaryColumn'], main, [role='main'], [role='tab'], [role='tablist'], [data-pinned-timeline], [data-slot='composer'], [data-testid='tweetButtonInline']`;
 const POST_CONTENT_SELECTOR = "[data-testid='tweetText'], [data-testid='User-Name'], [data-testid='quoteTweet']";
 const AD_LABEL_PATTERN = /^(Ad|Promoted|Sponsored)$/i;
 
@@ -53,7 +53,7 @@ export function hasXFeedMutation(records: MutationRecord[]): boolean {
       return true;
     }
     return [...record.addedNodes, ...record.removedNodes].some(touchesStructure) ||
-      (record.type === "attributes" && Boolean(target?.matches(FEED_STRUCTURE_SELECTOR)));
+      (record.type === "attributes" && Boolean(target && touchesStructure(target)));
   });
 }
 

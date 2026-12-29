@@ -10,7 +10,8 @@ import { installKeyboardShortcuts } from "@/content/keyboard";
 import { isReaderArrowScroll } from "@/content/x-reader";
 import { classifyXRoute } from "@/content/x-routes";
 import { installTrackpadDecisions } from "@/content/trackpad";
-import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, isXHomeSurfaceReady, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
+import { applyXHomeLayout, clearXHomeActions, hasXHomeNavigationMutation, syncXHomeActions, X_HOME_ATTR, X_HOME_STYLE } from "@/content/x-home";
+import { isXHomeSurfaceReady } from "@/adapters/x-surface";
 import { setXDailyProgress, setXPostProgress } from "@/content/x-usage";
 import { OverlayController } from "@/content/overlay/overlay";
 import {
@@ -77,9 +78,17 @@ const allowedCardIds = new WeakMap<HTMLElement, string>();
 const AD_HIDDEN_ATTR = "data-focusdeck-ad-hidden";
 const SCROLL_BLOCK_KEYS = new Set([" ", "Spacebar", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"]);
 
-function wait(ms: number): Promise<void> {
+let currentRetry: (() => void) | null = null;
+
+function waitForHome(ms: number): Promise<void> {
   return new Promise((resolve) => {
-    window.setTimeout(resolve, ms);
+    const done = () => {
+      window.clearTimeout(timer);
+      currentRetry = null;
+      resolve();
+    };
+    const timer = window.setTimeout(done, ms);
+    currentRetry = done;
   });
 }
 
@@ -321,6 +330,8 @@ function ensureFocusLayerStyle(): void {
       overscroll-behavior-x: none;
     }
 
+    html[data-guardrail-gated] :is(main, [role='main'], [data-testid='primaryColumn'])
+      :is(${X_CARD_SELECTOR}, [data-href*='/status/'], [data-testid='cellInnerDiv'], li[data-index]):not([data-focusdeck-focused], [data-focusdeck-focused] *, [data-guardrail-viewed], [data-guardrail-viewed] *, :has([data-focusdeck-focused], [data-guardrail-viewed])),
     [data-focusdeck-hidden='true'] {
       visibility: hidden !important;
       pointer-events: none !important;
@@ -453,6 +464,7 @@ function clearPostLimitExploreMode(): void {
 }
 
 function clearPostLimitBlockedMarkers(): void {
+  document.querySelectorAll("[data-guardrail-viewed]").forEach((node) => node.removeAttribute("data-guardrail-viewed"));
   document.querySelectorAll<HTMLElement>("[data-focusdeck-post-limit-blocked='true']").forEach((node) => {
     node.removeAttribute("data-focusdeck-post-limit-blocked");
     (node as HTMLElement & { inert?: boolean }).inert = false;
@@ -475,6 +487,7 @@ function applyPostLimitStateForHandle(handle: PostHandle): boolean {
   const progressKey = adapter?.getProgressKey ? adapter.getProgressKey(handle) : handle.id;
   const viewed = isHandleViewedInPostLimit(postLimitViewedProgressKeys, handle.id, progressKey);
 
+  handle.element.toggleAttribute("data-guardrail-viewed", viewed);
   if (viewed) {
     handle.element.removeAttribute("data-focusdeck-post-limit-blocked");
     (handle.element as HTMLElement & { inert?: boolean }).inert = false;
@@ -516,6 +529,7 @@ function enablePostLimitExploreMode(reason: "daily" | "session", viewedProgressK
     clearResumeRecoveryTimers();
     hideOverlaySessionUi();
   }
+  overlay?.setRecovery(null);
   postLimitExploreMode = reason;
   const currentHandleKeys: PostLimitHandleKey[] = adapter.getFeedItems().map((handle) => ({
     handleId: handle.id,
@@ -571,6 +585,7 @@ function installSessionKeyboardShortcuts(): void {
 }
 
 function hideOverlaySessionUi(): void {
+  overlay?.setRecovery(null);
   overlay?.setView(null);
   overlay?.setPromptVisible(false);
   overlay?.setPromptPostLimitCap(null);
@@ -736,6 +751,9 @@ async function loadXSettings(): Promise<SiteSettings> {
 
 function syncXLayout(): void {
   const url = window.location.href;
+  const gated = siteSettings?.enabled === true && isFeedRoute(url) && !isFollowingFeedBypassActive();
+  document.documentElement.toggleAttribute("data-guardrail-gated", gated);
+  if (!gated) overlay?.setRecovery(null);
   applyXHomeLayout(siteSettings?.enabled === true && classifyXRoute(url) !== "auth" && adapter?.isAuthenticated?.(url) !== false, isFeedRoute(url));
 }
 
@@ -816,6 +834,27 @@ function isAllowedCardUnchanged(card: HTMLElement): boolean {
   return shown && adapter.getHandleId(card) === allowedId;
 }
 
+async function retryHome(): Promise<void> {
+  const current = engine;
+  if (!current || !isFeedRoute(window.location.href)) return;
+  syncXLayout();
+  if (await syncFollowingFeedBypassState() || current !== engine) return;
+  if (current.hasRoutePause()) return resumeFromRoutePrompt();
+  if (current.getPhase() === "active") {
+    if (!current.getViewState()?.focusedHandle && isXHomeSurfaceReady()) adapter?.triggerLazyLoad?.();
+    await reconcileFocusedPost(current, current.getViewState());
+  } else currentRetry?.();
+}
+
+function recoverHome(): void {
+  clearXHomeActions();
+  document.querySelectorAll("[data-focusdeck-focused='true']").forEach((card) => {
+    card.removeAttribute("data-focusdeck-focused");
+    card.setAttribute("data-focusdeck-hidden", "true");
+  });
+  ensureOverlay().setRecovery(retryHome);
+}
+
 async function reconcileFocusedPost(currentEngine: DeckEngine, view: DeckViewState | null): Promise<void> {
   const rect = view?.focusedHandle?.element.getBoundingClientRect();
   const visible = rect && rect.bottom > 0 && rect.top < window.innerHeight && rect.height > 20;
@@ -857,6 +896,7 @@ function ensureFeedMutationObserver(): void {
         // A shown post's own player and controls mutate constantly; re-gate it only once it holds another post.
         if (isAllowedCardUnchanged(card)) continue;
         if (postLimitExploreMode) {
+          card.removeAttribute("data-guardrail-viewed");
           card.setAttribute("data-focusdeck-post-limit-blocked", "true");
           (card as HTMLElement & { inert?: boolean }).inert = true;
         } else {
@@ -902,7 +942,7 @@ function ensureFeedMutationObserver(): void {
         if (feedLocked) {
           setFeedLocked(true, true, view?.feedItems);
           // An active session can be waiting for its first identifiable, visible card.
-          if (startInFlight || view?.snapshot.phase !== "active" || view.focusedHandle) return;
+          if (startInFlight || view?.snapshot.phase !== "active") return;
         }
 
         if (currentEngine) await reconcileFocusedPost(currentEngine, view);
@@ -990,6 +1030,7 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
   }
 
   if (postLimitExploreMode) {
+    overlay?.setRecovery(null);
     enforcePostLimitExploreMode();
     return;
   }
@@ -1010,6 +1051,11 @@ function applyFocusLayer(view: ReturnType<DeckEngine["getViewState"]>): void {
     return;
   }
 
+  if ((phase === "active" || engine?.hasRoutePause()) && (!isXHomeSurfaceReady() || !view.focusedHandle)) {
+    recoverHome();
+    return;
+  }
+  overlay?.setRecovery(null);
   const focusedId = view.snapshot.focusedPostId;
   if (!focusedId) {
     clearFocusLayer();
@@ -1276,56 +1322,28 @@ async function runSessionStart(overrides: Partial<SessionConfig>, resumeSnapshot
     applyFocusLayer(view);
   });
 
-  const startDeadline = Date.now() + 12_000;
-  let started = false;
-  let announcedWait = false;
   let attempts = 0;
-
-  while (Date.now() < startDeadline && isCurrent() && engine === localEngine && !isFollowingFeedBypassActive()) {
+  let started = false;
+  while (isCurrent() && engine === localEngine && !isFollowingFeedBypassActive()) {
+    if (isXHomeSurfaceReady() && await localEngine.start(nextConfig, resumeForAdapter)) {
+      started = true;
+      break;
+    }
     attempts += 1;
-    started = await localEngine.start(nextConfig, resumeForAdapter);
-    if (started) {
-      break;
+    if (attempts === 1) {
+      overlayRef.setPromptVisible(false);
+      overlayRef.setRecovery(retryHome);
     }
-
-    if (!isFeedRoute(window.location.href)) {
-      break;
-    }
-
-    if (!announcedWait) {
-      setStatus("Waiting for feed to load...", 1000);
-      announcedWait = true;
-    }
-
-    if (attempts === 6 || attempts === 14 || attempts === 24) {
-      adapter.triggerLazyLoad?.();
-      setAuxiliaryUiHidden(true);
-    }
-
-    await wait(140);
+    if (attempts === 6 && isXHomeSurfaceReady()) adapter.triggerLazyLoad?.();
+    await waitForHome(attempts < 24 ? 140 : 1000);
   }
 
-  if (!isCurrent() || isFollowingFeedBypassActive()) {
+  if (!started || !isCurrent() || isFollowingFeedBypassActive()) {
+    overlayRef.setRecovery(null);
     await localEngine.dispose();
     if (engine === localEngine) {
       engine = null;
     }
-    return false;
-  }
-
-  if (!started) {
-    engine = null;
-    overlayRef.setView(null);
-    if (isFeedRoute(window.location.href)) {
-      overlayRef.setPromptVisible(true);
-      setAuxiliaryUiHidden(true);
-      setFeedLocked(true);
-    } else {
-      overlayRef.setPromptVisible(false);
-      setAuxiliaryUiHidden(false);
-      setFeedLocked(false);
-    }
-    setStatus("Feed is still loading. Keep scrolling and try again in a moment.");
     return false;
   }
 
@@ -1456,9 +1474,8 @@ function isDetailRoute(url: string): boolean {
 }
 
 async function resumeFromRoutePrompt(): Promise<void> {
-  if (!engine || engine.getPhase() !== "paused" || !isXHomeSurfaceReady()) {
-    return;
-  }
+  if (!engine || engine.getPhase() !== "paused" || !isFeedRoute(window.location.href)) return;
+  if (!isXHomeSurfaceReady()) return recoverHome();
 
   const view = engine.getViewState();
   if (view?.snapshot.pauseReason === "limit") {
@@ -1705,6 +1722,7 @@ function teardownOrphanedScript(): void {
   for (const attr of [AD_HIDDEN_ATTR, "data-focusdeck-hidden-ui"]) {
     document.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((node) => node.removeAttribute(attr));
   }
+  document.documentElement.removeAttribute("data-guardrail-gated");
   applyXHomeLayout(false);
   document.getElementById(FOCUS_STYLE_ID)?.remove();
   overlay?.unmount();

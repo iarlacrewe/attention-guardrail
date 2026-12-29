@@ -1,4 +1,4 @@
-import { detectHomeTab } from "./following-bypass";
+import { COMPOSER_SELECTOR, detectHomeTab, homeTabs, HOME_TAB_SELECTOR, xPrimary } from "@/adapters/x-surface";
 import { X_CARD_SELECTOR } from "@/adapters/x-dom";
 import { createHomeIcon, createSettingsIcon, readXIcon, replaceIcon } from "./x-icons";
 import { XReaderViewport, X_READER_STYLE } from "./x-reader";
@@ -13,7 +13,6 @@ const TABS_ATTR = "data-focusdeck-home-tabs";
 const PRIMARY_ATTR = "data-focusdeck-home-primary";
 const NAV_ATTR = "data-focusdeck-home-nav";
 const HOME_HIDDEN_ATTR = "data-guardrail-home-hidden";
-const COMPOSER_SELECTOR = "[data-testid='tweetTextarea_0'], [data-testid='tweetButtonInline'], textarea[aria-multiline='true']";
 const TAB_BRANCH_ATTR = "data-guardrail-home-tab-branch";
 const TAB_ALLOWED_ATTR = "data-guardrail-home-tab-allowed";
 const NATIVE_NAV_ATTR = "data-guardrail-native-sidebar";
@@ -25,7 +24,6 @@ const MODAL_ATTR = "data-guardrail-native-modal";
 const PROFILE_SELECTOR = "a[data-testid='AppTabBar_Profile_Link'], a[data-slot='profile-link']";
 const HEADER_SELECTOR = "header, [role='banner'], [data-app-frame-nav], nav[aria-label='Primary' i], nav[aria-label='Principal' i], [data-testid='primaryNavigation'], [role='navigation'][aria-label='Primary' i]";
 const POST_TRIGGER_SELECTOR = "[data-testid='SideNav_NewTweet_Button'], [data-testid='SideNav_AccountSwitcher_Button'], a[href='/compose/post'], a[href^='/compose/post?']";
-const HOME_TAB_SELECTOR = "[role='tab'], [data-slot='xds-tab'], [data-slot='xds-tabs-trigger'], button, a[href], [role='button']";
 const NEW_POSTS_SELECTOR = "[data-testid='pillButton'], [data-testid='newPostsPill'], [data-testid='showMorePosts']";
 const NEW_POSTS_LABEL = /^(?:(?:show|view)\s+(?:[\d,.]+\s+)?(?:(?:new|more)\s+)?posts|mostrar\s+(?:[\d.,]+\s+)?(?:posts|publicaciones|nuevos posts))\b/i;
 const NATIVE_ACTION_SELECTOR = "[role='group']:has([data-testid='like'], [data-testid='unlike'], [data-testid='reply'], [data-testid='retweet'], [data-engagement-action])";
@@ -293,17 +291,20 @@ function clearTabStrip(): void {
 }
 
 function syncHomeTabs(primary: Element): void {
-  const candidates = Array.from(primary.querySelectorAll<HTMLElement>(HOME_TAB_SELECTOR))
-    .filter((tab) => !tab.closest(`${X_CARD_SELECTOR}, [${ACTIONS_ATTR}]`));
-  const forYou = candidates.find((tab) => detectHomeTab(tab) === "forYou");
-  const following = candidates.find((tab) => detectHomeTab(tab) === "following");
-  let strip = forYou && following ? forYou.parentElement : null;
-  while (strip && strip !== primary && !strip.contains(following!)) strip = strip.parentElement;
+  const candidates = homeTabs(primary);
+  const forYouTabs = candidates.filter((tab) => detectHomeTab(tab) === "forYou");
+  const followingTabs = candidates.filter((tab) => detectHomeTab(tab) === "following");
+  if (forYouTabs.length !== 1 || followingTabs.length !== 1) { clearTabStrip(); return; }
+  const [forYou] = forYouTabs;
+  const [following] = followingTabs;
+  let strip = forYou.parentElement;
+  while (strip && strip !== primary && !strip.contains(following)) strip = strip.parentElement;
   if (!strip || strip === primary) { clearTabStrip(); return; }
 
   // The wider header can include X's logo link with aria-current="page".
   const tabGroup = strip;
   const excluded = `${X_CARD_SELECTOR}, article, [data-testid='cellInnerDiv'], ${COMPOSER_SELECTOR}`;
+  if (strip.querySelector(excluded)) { clearTabStrip(); return; }
   while (strip.parentElement && strip.parentElement !== primary && !strip.parentElement.querySelector(excluded)) {
     strip = strip.parentElement;
   }
@@ -311,7 +312,7 @@ function syncHomeTabs(primary: Element): void {
   if (strip !== activeTabStrip) clearTabStrip();
   activeTabStrip = strip;
   strip.setAttribute(TABS_ATTR, "");
-  const allowed = new Set([forYou!, following!]);
+  const allowed = new Set([forYou, following]);
   const branches = new Set<Element>();
   for (const tab of allowed) {
     for (let node: HTMLElement | null = tab; node && node !== strip; node = node.parentElement) {
@@ -329,16 +330,11 @@ function syncHomeTabs(primary: Element): void {
   if (selected && !allowed.has(selected)) {
     if (correctedTab !== selected) {
       correctedTab = selected;
-      forYou?.click();
+      forYou.click();
     }
   } else {
     correctedTab = null;
   }
-}
-
-export function isXHomeSurfaceReady(): boolean {
-  return Boolean(activeTabStrip?.isConnected && Array.from(activeTabStrip.querySelectorAll(`[${TAB_ALLOWED_ATTR}]`))
-    .some((tab) => tab.getClientRects().length && getComputedStyle(tab).visibility === "visible"));
 }
 
 function syncNativePalette(primary: Element): void {
@@ -404,7 +400,7 @@ export function applyXHomeLayout(enabled: boolean, home = false): void {
   const nativePrimary = document.querySelector("[data-testid='primaryColumn']");
   const pathname = new URL(window.location.href).pathname;
   const settings = pathname === "/settings" || pathname.startsWith("/settings/");
-  const primary = nativePrimary ?? main;
+  const primary = home ? xPrimary() : nativePrimary ?? main;
   root.setAttribute(X_LAYOUT_ATTR, "");
   if (settings && !nativePrimary) root.setAttribute(SETTINGS_COLUMNS_ATTR, "");
   else root.removeAttribute(SETTINGS_COLUMNS_ATTR);
