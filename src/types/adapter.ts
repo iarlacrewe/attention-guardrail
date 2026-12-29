@@ -75,6 +75,6 @@ export interface Adapter {
   bookmark(handle: PostHandle): ActionResult | Promise<ActionResult>;
   openOriginal?(handle: PostHandle): ActionResult | Promise<ActionResult>;
   observeFeedChanges?(onChange: () => void): () => void;
-  triggerLazyLoad?(handle?: PostHandle): void;
+  triggerLazyLoad?(handle?: PostHandle): boolean;
   pauseMedia?(handle?: PostHandle): void;
 }

@@ -1086,6 +1086,50 @@ class ExtensionTest(unittest.TestCase):
         expect(self.overlay.get_by_role("button", name="Open", exact=True)).to_have_count(0)
         expect(self.overlay.get_by_role("button", name="Save", exact=True)).to_have_count(0)
 
+    def test_next_waits_for_a_delayed_virtual_batch_once(self):
+        self.start("?virtual&short")
+        self.page.evaluate("""() => {
+            document.body.style.height = '100vh';
+            document.body.addEventListener('scroll', () => setTimeout(() => {
+                insertPost(102);
+                insertPost(103);
+            }, 250), {once:true});
+        }""")
+        self.action("Next")
+        self.focused(102)
+        expect(self.page.locator("[data-metric=daily]")).to_have_text("2 / 20")
+        expect(self.page.locator("#post-103")).to_be_hidden()
+        self.assertEqual(self.audit(), [])
+
+    def test_next_loads_more_rows_in_a_body_scrolled_virtual_timeline(self):
+        self.start("?virtual&frame")
+        self.page.evaluate("""() => {
+            document.body.style.height = '100vh';
+            const feed = document.querySelector('#feed');
+            while (feed.children.length > 4) feed.lastElementChild.remove();
+            let last = 104;
+            document.body.addEventListener('scroll', () => {
+                const position = Math.floor(document.body.scrollTop / 370);
+                while (last < 104 + position) insertPost(++last);
+                while (feed.children.length > 6) feed.firstElementChild.remove();
+            });
+        }""")
+        for number in range(2, 11):
+            self.action("Next")
+            self.focused(100 + number)
+            self.assert_home_geometry(self.page.locator(f"#post-{100 + number}"))
+            expect(self.page.locator("[data-metric=daily]")).to_have_text(f"{number} / 20")
+        expect(self.page.locator("#post-101")).to_have_count(0)
+        expect(self.page.locator("#post-111")).to_have_count(1)
+        expect(self.page.locator("#post-111")).to_be_hidden()
+        self.page.set_viewport_size({"width": 950, "height": 800})
+        self.page.wait_for_function("""() => document.querySelector('[data-guardrail-usage]').getBoundingClientRect().bottom
+            <= document.querySelector('[role=tablist]').getBoundingClientRect().top + 1""")
+        self.assert_home_geometry(self.page.locator("#post-110"))
+        self.assertGreater(self.page.evaluate("document.body.scrollTop"), 2000)
+        self.assertEqual(self.page.evaluate("window.scrollY"), 0)
+        self.assertEqual(self.audit(), [])
+
     def test_virtual_feed_keeps_the_tabs_composer_and_buttons_in_place(self):
         self.start("?spanish&virtual")
         self.assert_home_geometry(self.page.locator("#post-101"))

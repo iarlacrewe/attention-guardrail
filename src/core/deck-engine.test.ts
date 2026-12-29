@@ -315,6 +315,34 @@ describe("DeckEngine startup and mutation focus behavior", () => {
     expect(dailyStore.usage.global.postsViewed).toBe(2);
   });
 
+  it.each(["ready", "navigation", "timeout"])("guards a pending batch against repeat input and stale charges (%s)", async (outcome) => {
+    const first = buildHandle("first", { top: 10, height: 200 });
+    const second = buildHandle("second", { top: 220, height: 200 });
+    const adapter = Object.assign(new FakeAdapter([first]), { triggerLazyLoad: vi.fn(() => true) });
+    activeEngine = new DeckEngine(adapter, new ActionDispatcher(0), dailyStore.limits, dailyStore.usage, { advanceOnDecision: true });
+    await activeEngine.start(DEFAULT_CONFIG);
+    let ticks = 0;
+    mockWindow.setTimeout = ((callback: () => void, ms: number) => {
+      if (ms === 100) {
+        ticks++;
+        queueMicrotask(callback);
+      }
+      return 1;
+    }) as typeof window.setTimeout;
+    const pending = activeEngine.next();
+    expect(adapter.triggerLazyLoad).toHaveBeenCalledWith(first);
+    const repeated = activeEngine.next();
+    const vote = activeEngine.decide("like");
+    if (outcome === "navigation") await activeEngine.pause("navigation");
+    if (outcome !== "timeout") adapter.setHandles([first, second]);
+    expect(await repeated).toBe(false);
+    expect(await vote).toBeNull();
+    expect(await pending).toBe(outcome === "ready");
+    expect(dailyStore.usage.global.postsViewed).toBe(outcome === "ready" ? 2 : 1);
+    expect(adapter.triggerLazyLoad).toHaveBeenCalledOnce();
+    expect(ticks).toBe(outcome === "timeout" ? 12 : 1);
+  });
+
   it("waits for a new card without voting twice and suppresses overlapping decisions", async () => {
     const first = buildHandle("first", { top: 10, height: 200 });
     const second = buildHandle("second", { top: 220, height: 200 });

@@ -71,6 +71,7 @@ export class DeckEngine {
   private dailyContextRevision = 0;
   private ownershipReconciliation: Promise<boolean> | null = null;
   private decisionInFlight = false;
+  private loadingNext = false;
   private acceptedDecision: { postId: string; earlierIds: Set<string>; result: ActionResult } | null = null;
 
   constructor(
@@ -331,7 +332,7 @@ export class DeckEngine {
   }
 
   isAwaitingNext(): boolean {
-    return this.decisionInFlight || this.acceptedDecision !== null;
+    return this.decisionInFlight || this.loadingNext || this.acceptedDecision !== null;
   }
 
   next(): Promise<boolean> {
@@ -342,8 +343,32 @@ export class DeckEngine {
     return this.move(-1);
   }
 
+  private async loadNext(items: PostHandle[], earlierIds: Set<string>): Promise<PostHandle | undefined> {
+    const generation = this.generation;
+    const postId = this.getFocusedPostId();
+    if (!this.adapter.triggerLazyLoad?.(items.at(-1))) return;
+    this.loadingNext = true;
+    try {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await new Promise((resolve) => window.setTimeout(resolve, 100));
+        if (generation !== this.generation || this.getPhase() !== "active" || this.getFocusedPostId() !== postId ||
+            this.callbacks.canCountProgress?.() === false) return;
+        const fresh = this.adapter.getFeedItems();
+        const index = fresh.findIndex((item) => item.id === postId);
+        const next = fresh.slice(index + 1).find((item) => {
+          const key = this.getProgressKey(item);
+          return key && !earlierIds.has(item.id) && !this.state?.viewedIdSet.has(key);
+        });
+        if (next) return next;
+      }
+      return undefined;
+    } finally {
+      this.loadingNext = false;
+    }
+  }
+
   private async move(direction: 1 | -1): Promise<boolean> {
-    if (this.state?.snapshot.phase !== "active" || this.decisionInFlight) return false;
+    if (this.state?.snapshot.phase !== "active" || this.decisionInFlight || this.loadingNext || this.pendingFocus) return false;
 
     const items = this.adapter.getFeedItems().filter((item) => this.getProgressKey(item));
     if (!items.length) return false;
@@ -365,11 +390,10 @@ export class DeckEngine {
       this.checkSessionLimit(true);
       if (this.state.snapshot.phase !== "active") return false;
     }
-    if (!target) {
-      if (direction === 1) this.adapter.triggerLazyLoad?.(items[items.length - 1]);
-      return false;
-    }
-    return this.applyFocusedHandle(target, "navigate");
+    if (target) return this.applyFocusedHandle(target, "navigate");
+    if (direction === -1) return false;
+    const next = await this.loadNext(items, earlierIds ?? new Set(items.map((item) => item.id)));
+    return next ? this.applyFocusedHandle(next, "navigate") : false;
   }
 
   private getProgressKey(handle: PostHandle): string | null {
@@ -496,7 +520,7 @@ export class DeckEngine {
   async decide(decision: PostDecision, confirm?: (handle: PostHandle) => Promise<ActionResult>): Promise<ActionResult | null> {
     const state = this.state;
     const postId = this.getFocusedPostId();
-    if (this.decisionInFlight || this.pendingFocus || !state || !postId || state.snapshot.phase !== "active") return null;
+    if (this.decisionInFlight || this.loadingNext || this.pendingFocus || !state || !postId || state.snapshot.phase !== "active") return null;
 
     this.decisionInFlight = true;
     const generation = this.generation;
@@ -525,13 +549,12 @@ export class DeckEngine {
       const next = items.slice(index + 1).find((item) => {
         const key = this.getProgressKey(item);
         return !earlierIds.has(item.id) && key && !state.viewedIdSet.has(key);
-      });
+      }) ?? await this.loadNext(items, earlierIds);
       if (next && await this.applyFocusedHandle(next, "navigate")) {
         this.acceptedDecision = null;
         return result;
       }
       if (this.state !== state || state.snapshot.phase !== "active") return null;
-      this.adapter.triggerLazyLoad?.(items.at(-1));
       return { ok: true, message: "Waiting for another post. Repeat the gesture to continue." };
     } finally {
       this.decisionInFlight = false;
