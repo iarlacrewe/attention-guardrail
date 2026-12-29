@@ -376,6 +376,11 @@ function ensureFocusLayerStyle(): void {
       user-select: none !important;
     }
 
+    [data-focusdeck-post-limit-blocked='true']::before,
+    [data-focusdeck-post-limit-blocked='true']::after {
+      visibility: visible !important;
+    }
+
     [data-focusdeck-post-limit-blocked='true']::before {
       content: "" !important;
       position: absolute !important;

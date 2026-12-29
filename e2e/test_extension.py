@@ -249,7 +249,7 @@ class ExtensionTest(unittest.TestCase):
 
     def test_home_chrome_stays_hidden_after_reaching_the_daily_cap(self):
         self.settings(sharedDailyLimit=2)
-        self.start("?spanish&dark&inlineSuggestions", post_count=2)
+        self.start("?spanish&dark&inlineSuggestions&virtual", post_count=2)
         expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
         check_next(self.page)
         assert_home_contract(self.page)
@@ -257,6 +257,11 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-metric='daily']")).to_have_text("2 / 2")
         expect(self.page.locator("[data-testid='whoToFollow']")).to_be_hidden()
         expect(self.page.locator("#post-103")).to_have_attribute("data-focusdeck-post-limit-blocked", "true")
+
+        blocked = self.page.locator("#post-103")
+        self.assertEqual(blocked.evaluate("card => getComputedStyle(card, '::after').visibility"), "visible")
+        self.assertIn("Limit reached", blocked.evaluate("card => getComputedStyle(card, '::after').content"))
+        expect(blocked.locator("[data-testid=tweetText]")).to_be_hidden()
 
     def assert_grok_promotion_is_hidden(self, query):
         self.start(query)
