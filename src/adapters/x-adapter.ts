@@ -1294,6 +1294,11 @@ export class XAdapter implements Adapter {
     const scroller = (row && timelineScroller(row)) ?? document.scrollingElement;
     if (!scroller) return false;
     const before = scroller.scrollTop;
+    if (row && scroller !== document.scrollingElement) {
+      window.dispatchEvent(new Event("resize"));
+      scroller.scrollTop += Math.min(200, window.innerHeight / 4);
+      return true;
+    }
     scroller.scrollTop += Math.floor(window.innerHeight * 0.8);
     return scroller.scrollTop > before;
   }

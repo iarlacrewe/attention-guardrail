@@ -122,11 +122,14 @@ export class XReaderViewport {
 
   private followTimeline(card: HTMLElement): void {
     const row = card.closest<HTMLElement>(X_ROW_SELECTOR);
+    const previous = this.timeline;
     this.timeline = row && timelineScroller(row);
     if (!row || !this.timeline) return;
     // Moving the reader with CSS alone leaves X's virtualizer parked on the first batch.
     const delta = row.getBoundingClientRect().top - Math.max(this.timeline.getBoundingClientRect().top, window.innerHeight / 3);
     if (delta > 0) this.timeline.scrollTop += delta;
+    // The reader's overflow lock can change which element X observed at mount.
+    if (previous !== this.timeline) window.dispatchEvent(new Event("resize"));
   }
 
   private unpinHeader(): void {

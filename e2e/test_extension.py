@@ -1090,10 +1090,12 @@ class ExtensionTest(unittest.TestCase):
         self.start("?virtual&short")
         self.page.evaluate("""() => {
             document.body.style.height = '100vh';
-            document.body.addEventListener('scroll', () => setTimeout(() => {
-                insertPost(102);
-                insertPost(103);
-            }, 250), {once:true});
+            window.addEventListener('resize', () => {
+                document.body.addEventListener('scroll', () => setTimeout(() => {
+                    insertPost(102);
+                    insertPost(103);
+                }, 250), {once:true});
+            }, {once:true});
         }""")
         self.action("Next")
         self.focused(102)
