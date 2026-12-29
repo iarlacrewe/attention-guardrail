@@ -1,6 +1,6 @@
-# Attention Guardrail privacy policy
+# Aire privacy policy
 
-Attention Guardrail keeps its settings and activity records in your browser profile.
+Aire keeps its settings and activity records in your browser profile.
 
 - **Feed settings and sessions.** The extension stores session and daily limits, usage counts, and the post identifiers needed to resume a session.
 - **Blocked websites.** The extension stores the domains you choose. It requests Chrome site access for a domain when you add it.

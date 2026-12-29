@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Attention Guardrail",
+  "name": "Aire",
   "version": "1.4.0",
-  "description": "Track screen time by website, block distractions, and read one post at a time on X.",
+  "description": "Read X one post at a time, set a daily limit, block distracting sites and see where your time goes in Chrome.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -27,7 +27,7 @@
     }
   ],
   "action": {
-    "default_title": "Attention Guardrail",
+    "default_title": "Aire",
     "default_icon": {
       "16": "icons/icon-16.png",
       "32": "icons/icon-32.png",

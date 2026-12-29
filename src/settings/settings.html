@@ -3,18 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Attention Guardrail Settings</title>
+    <title>Aire Settings</title>
     <script type="module" src="./theme-preload.ts"></script>
     <link rel="stylesheet" href="./settings.css" />
   </head>
   <body>
     <div class="page">
       <header class="masthead">
-        <svg class="brand-icon" aria-hidden="true"></svg>
-        <div>
-          <h1>Attention Guardrail</h1>
-          <p>Manage your browsing settings. Everything stays on this device.</p>
+        <img class="landscape" src="./dusk.svg" alt="" />
+        <div class="brand">
+          <svg class="brand-icon" aria-hidden="true"></svg>
+          <h1>Aire</h1>
         </div>
+        <p>Intentional <em>browsing</em></p>
       </header>
 
       <main class="sections">
@@ -38,20 +39,20 @@
         </section>
 
         <section class="section" aria-labelledby="limitHeading">
-          <h2 id="limitHeading">Daily limit</h2>
+          <h2 id="limitHeading">Daily post limit on X</h2>
           <div class="group limit-group">
             <div class="limit">
               <label class="limit-field">
                 <input id="sharedDailyLimit" type="number" min="0" step="1" value="20" inputmode="numeric" aria-describedby="limitHint" />
-                <span>posts a day</span>
+                <span>X posts a day</span>
               </label>
-              <p id="limitHint" class="hint">Counts across all sessions and resets at midnight. Set to 0 for no limit.</p>
+              <p id="limitHint" class="hint">Only posts on X Home count across sessions. The limit resets at midnight. Set to 0 for no limit.</p>
             </div>
             <div class="usage">
               <div class="meter" aria-hidden="true"><span id="usageMeter"></span></div>
               <div class="usage-row">
-                <p id="usageSummary">Loading today's count…</p>
-                <button id="clearDailyUsage" type="button" class="btn btn-quiet btn-small">Reset today's count</button>
+                <p id="usageSummary">Loading today's X post count…</p>
+                <button id="clearDailyUsage" type="button" class="btn btn-quiet btn-small">Reset X post count</button>
               </div>
             </div>
           </div>
@@ -100,12 +101,12 @@
         </section>
 
         <section class="section" aria-labelledby="dataHeading">
-          <h2 id="dataHeading">Session data</h2>
+          <h2 id="dataHeading">X sessions</h2>
           <div class="group">
             <div class="row">
               <span class="row-copy">
                 <strong>Clear unfinished session</strong>
-                <small>Use this if a tab closed mid-session and you'd rather start fresh than resume.</small>
+                <small>Start fresh next time you open X Home. This keeps today's post count.</small>
               </span>
               <button id="clearSnapshot" type="button" class="btn btn-quiet btn-small">Clear</button>
             </div>

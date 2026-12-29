@@ -138,6 +138,15 @@ class ExtensionTest(unittest.TestCase):
         expect(self.page.locator("[data-focusdeck-focused='true']")).to_have_id(f"post-{id}")
         expect(self.page.locator(f"#post-{id}")).to_be_visible()
 
+    def test_current_home_link_does_not_open_the_selected_timeline_menu(self):
+        self.start("?spanish&dark&timelineMenu")
+        tab = self.page.get_by_role("tab", name="Para ti")
+        expect(tab).to_have_attribute("aria-expanded", "false")
+        assert_home_contract(self.page)
+        tab.click()
+        with self.assertRaisesRegex(AssertionError, "timeline menu"):
+            assert_home_contract(self.page)
+
     def test_release_smoke_rejects_the_blank_feed_and_leaked_home_chrome(self):
         self.start("?spanish&dark")
         assert_home_contract(self.page)
@@ -306,6 +315,52 @@ class ExtensionTest(unittest.TestCase):
         check_next(self.page)
         self.assertEqual(self.audit(), [])
 
+    @unittest.skipIf(FIREFOX_FIXTURE, "The Firefox fixture has no installed extension manifest")
+    def test_aire_identity_on_installed_surfaces(self):
+        self.page.goto(FEED)
+        expect(self.overlay.get_by_role("img", name="Aire", exact=True)).to_have_css("width", "46px")
+        tab = self.context.new_page()
+        tab.goto(f"{self.extension_url}/settings/settings.html")
+        expect(tab).to_have_title("Aire Settings")
+        expect(tab.get_by_role("img", name="Aire", exact=True)).to_have_css("width", "69px")
+        expect(tab.locator(".masthead p")).to_have_text("Intentional browsing")
+        art = tab.locator(".masthead img.landscape")
+        art.evaluate("image => image.decode()")
+        for width in (390, 1280):
+            tab.set_viewport_size({"width": width, "height": 800})
+            expect(art).to_be_visible()
+            self.assertTrue(tab.locator(".masthead").evaluate(
+                "header => header.scrollWidth === header.clientWidth && header.scrollHeight === header.clientHeight"))
+        manifest = tab.evaluate("chrome.runtime.getManifest()")
+        self.assertEqual((manifest["name"], manifest["action"]["default_title"]), ("Aire", "Aire"))
+        tab.goto(f"{self.extension_url}/blocked/blocked.html?domain=example.org")
+        expect(tab).to_have_title("Website blocked · Aire")
+        expect(tab.get_by_role("img", name="Aire", exact=True)).to_have_css("width", "46px")
+
+    def test_settings_identify_x_post_limits_and_sessions(self):
+        self.start()
+        tab = self.context.new_page()
+        tab.goto(f"{self.extension_url}/settings/settings.html")
+        limit = tab.get_by_role("region", name="Daily post limit on X")
+        expect(limit.get_by_text("Only posts on X Home count", exact=False)).to_be_visible(timeout=3000)
+        field = limit.get_by_role("spinbutton", name="X posts a day")
+        expect(field).to_have_value("20")
+        expect(limit.locator("#usageSummary")).to_have_text("1 of 20 X posts viewed today")
+        field.fill("0")
+        expect(limit.locator("#usageSummary")).to_have_text("1 X post viewed today. No daily limit set.")
+        field.fill("1")
+        expect(limit.locator("#usageSummary")).to_have_text("1 of 1 X post viewed today")
+        sessions = tab.get_by_role("region", name="X sessions")
+        expect(sessions.get_by_text("Clear unfinished session")).to_be_visible()
+        sessions.get_by_role("button", name="Clear", exact=True).click()
+        expect(tab.locator("#status")).to_have_text("Unfinished X session cleared")
+        tab.reload()
+        expect(limit.locator("#usageSummary")).to_have_text("1 of 20 X posts viewed today")
+        tab.once("dialog", lambda dialog: dialog.accept())
+        limit.get_by_role("button", name="Reset X post count").click()
+        expect(tab.locator("#status")).to_have_text("Today's X post count reset")
+        expect(limit.locator("#usageSummary")).to_have_text("0 of 20 X posts viewed today")
+
     def settings(self, **values):
         tab = self.context.new_page()
         tab.set_default_timeout(6500)
@@ -370,7 +425,7 @@ class ExtensionTest(unittest.TestCase):
     def download_activity(self, page):
         with page.expect_download() as download:
             page.get_by_role("button", name="Export JSON").click()
-        self.assertRegex(download.value.suggested_filename, r"^attention-guardrail-activity-.*\.json$")
+        self.assertRegex(download.value.suggested_filename, r"^aire-activity-.*\.json$")
         return json.loads(download.value.path().read_text())
 
     @unittest.skipIf(FIREFOX_FIXTURE, "Screen time uses Chrome focus and idle events")

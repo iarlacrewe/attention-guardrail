@@ -1309,6 +1309,6 @@ export class XAdapter implements Adapter {
       }, 1200);
     }
 
-    return "Action not found—X UI changed.";
+    return "Action not found. The X interface may have changed.";
   }
 }

@@ -63,10 +63,10 @@ function setValue(metric: Metric, text: string): void {
 function render(): void {
   const extra = time?.counting && document.visibilityState === "visible" && document.hasFocus()
     ? Math.max(0, Math.min(5000, performance.now() - sampledAt)) : 0;
-  setValue("session", posts ? `${posts.current} / ${posts.limit}` : "—");
-  setValue("daily", daily ? daily.limit ? `${daily.current} / ${daily.limit}` : String(daily.current) : "—");
-  setValue("visit", time ? formatDuration(time.visitMs + extra) : "—");
-  setValue("week", time ? formatDuration(time.weekMs + extra) : "—");
+  setValue("session", posts ? `${posts.current} / ${posts.limit}` : "…");
+  setValue("daily", daily ? daily.limit ? `${daily.current} / ${daily.limit}` : String(daily.current) : "…");
+  setValue("visit", time ? formatDuration(time.visitMs + extra) : "…");
+  setValue("week", time ? formatDuration(time.weekMs + extra) : "…");
 }
 
 async function updateTime(): Promise<void> {

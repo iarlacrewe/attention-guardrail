@@ -165,6 +165,15 @@
     document.querySelector('[data-testid="tweetButtonInline"]').textContent = 'Postear';
     document.querySelector('[data-testid="SideNav_NewTweet_Button"]').innerHTML = '<span>Postear</span>';
   }
+  if (query.has('timelineMenu')) {
+    tablist.before(Object.assign(document.createElement('a'), { href: '/home', ariaCurrent: 'page', textContent: 'X' }));
+    const forYou = tablist.children[0];
+    forYou.setAttribute('aria-haspopup', 'menu');
+    forYou.setAttribute('aria-expanded', 'false');
+    forYou.addEventListener('click', () => {
+      if (forYou.getAttribute('aria-selected') === 'true') forYou.setAttribute('aria-expanded', 'true');
+    });
+  }
   if (query.has('dutch')) {
     document.documentElement.lang = 'nl';
     tablist.children[0].textContent = 'Voor jou';

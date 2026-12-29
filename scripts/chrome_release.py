@@ -64,7 +64,7 @@ def validate_candidate(directory, run, source_sha, source_tree, repository=REPOS
         require(zipped.testzip() is None, "Candidate ZIP is corrupt")
         require(all(not name.startswith("/") and ".." not in Path(name).parts for name in zipped.namelist()), "Unsafe candidate ZIP path")
         manifest = json.loads(zipped.read("manifest.json"))
-    require(manifest.get("name") == "Attention Guardrail" and manifest.get("manifest_version") == 3 and
+    require(manifest.get("name") == "Aire" and manifest.get("manifest_version") == 3 and
             manifest.get("version") == version, "Candidate manifest differs")
     return meta, archive
 

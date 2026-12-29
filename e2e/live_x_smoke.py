@@ -61,6 +61,8 @@ def assert_home_contract(page):
             page.get_by_role("combobox", name=re.compile(r"search|búsqueda|buscar", re.I)).filter(visible=True).count()):
         errors.append("a native search box is visible on Home")
     tabs = page.locator("[role='tab'], [data-slot='xds-tabs-trigger']").filter(visible=True)
+    if tabs.and_(page.locator("[aria-expanded='true']")).count():
+        errors.append("Home opened a timeline menu over the composer")
     if [label.strip().lower() for label in tabs.all_inner_texts()] not in (
         ["for you", "following"], ["para ti", "siguiendo"], ["voor jou", "volgend"]
     ):
@@ -275,6 +277,21 @@ def candidate_browser(playwright, profile, extension, output, manual_login):
                 process.wait(timeout=15)
 
 
+def install_candidate(profile, candidate):
+    extension = profile / "guardrail-candidate"
+    with ZipFile(candidate) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+        if manifest.get("name") != "Aire" or manifest.get("manifest_version") != 3:
+            raise ValueError("Expected an Aire MV3 candidate")
+        if extension.exists():
+            previous = json.loads((extension / "manifest.json").read_text())
+            if previous.get("name") not in ("Aire", "Attention Guardrail") or previous.get("manifest_version") != 3:
+                raise ValueError("Refusing to replace an unrelated extension")
+            shutil.rmtree(extension)
+        archive.extractall(extension)
+    return extension
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path, help="The inner extension ZIP from the GitHub candidate artifact")
@@ -297,14 +314,7 @@ def main():
         lock = profile / "SingletonLock"
         if lock.exists() or lock.is_symlink():
             parser.error("Close the dedicated Chrome profile before running the smoke test")
-        extension = profile / "guardrail-candidate"
-        if extension.exists():
-            assert json.loads((extension / "manifest.json").read_text())["name"] == "Attention Guardrail"
-            shutil.rmtree(extension)
-        with ZipFile(args.zip) as archive:
-            archive.extractall(extension)
-        manifest = json.loads((extension / "manifest.json").read_text())
-        assert manifest["name"] == "Attention Guardrail" and manifest["manifest_version"] == 3
+        extension = install_candidate(profile, args.zip)
         with sync_playwright() as playwright:
             with candidate_browser(playwright, profile, extension, args.output, args.manual_login) as context:
                 page = context.pages[0]

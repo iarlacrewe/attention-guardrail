@@ -1,6 +1,6 @@
-# Attention Guardrail
+# Aire
 
-Attention Guardrail helps you reduce distractions while browsing. It gives X Home a one-post-at-a-time view, blocks websites you choose, and records local activity so you can see when distractions tend to happen.
+Aire helps you reduce distractions while browsing. It gives X Home a one-post-at-a-time view, blocks websites you choose, and records local activity so you can see when distractions tend to happen.
 
 | X Home control | Action |
 | --- | --- |
@@ -13,6 +13,10 @@ The post’s action row is ordered Repost, Bookmark, Like, Dislike, Next. The po
 Supported signed-in X pages keep Home, Search, Settings and Profile in the sidebar. Search opens X’s native Explore page and search field. Direct links to profiles, posts/media, search, settings, the composer and display controls remain available. Other app sections redirect to Home. Login and account-recovery flows stay native.
 
 The default cap is 20 posts a day across sessions. It resets at midnight. Choose a session size when you open **For You** or **Following**. X Home is the only page that counts towards the post limits. On X you can see your post counts, active time in the current tab’s visit, and total active time this calendar week.
+
+## Design previews
+
+See the [Aire artwork and screenshot instructions](store-assets/README.md) for the Store listing and Settings header.
 
 ## Website blocking and activity
 
@@ -31,7 +35,7 @@ The report groups `www.example.com` with `example.com` and lists `docs.example.c
 3. Click **Load unpacked** and select the folder containing `manifest.json`.
 4. Reload [X Home](https://x.com/home) and start a session in **For You** or **Following**.
 
-If you already use the original FocusDeck, disable it in Chrome while using this build to avoid overlapping controls. To upgrade an unpacked Attention Guardrail installation, replace the files in the same folder, click **Reload** on its extension card, and refresh X. See [Chrome releases](docs/chrome-releases.md) for release packaging and the private auto-update route.
+If you already use the original FocusDeck, disable it in Chrome while using this build to avoid overlapping controls. To upgrade an unpacked Aire installation, replace the files in the same folder, click **Reload** on its extension card, and refresh X. See [Chrome releases](docs/chrome-releases.md) for release packaging and the private auto-update route.
 
 ## Build and test from source
 

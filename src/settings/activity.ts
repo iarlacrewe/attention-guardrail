@@ -155,7 +155,7 @@ async function downloadActivity(): Promise<void> {
   const file = new Blob([JSON.stringify(response.data)], { type: "application/json" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(file);
-  link.download = `attention-guardrail-activity-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = `aire-activity-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
